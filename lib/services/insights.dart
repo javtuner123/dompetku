@@ -1,0 +1,352 @@
+import 'dart:math';
+
+import '../core/format.dart';
+import '../data/models.dart';
+import '../data/settings_store.dart';
+
+enum Tone { good, info, warn, bad }
+
+class Advice {
+  /// Kunci ikon (lihat AppIcons).
+  final String icon;
+  final String title;
+  final String body;
+  final Tone tone;
+  const Advice(this.icon, this.title, this.body, this.tone);
+}
+
+enum DayVerdict { none, hemat, aman, boros }
+
+class DayAudit {
+  final DateTime day;
+  final int expense;
+  final int income;
+  final List<Txn> txns;
+  final DayVerdict verdict;
+  final bool anomaly; // jauh di atas kebiasaan
+  final Category? topCategory;
+  const DayAudit(this.day, this.expense, this.income, this.txns, this.verdict,
+      this.anomaly, this.topCategory);
+}
+
+class CatSlice {
+  final Category cat;
+  final int amount;
+  final double share;
+  final double? changeVsLastMonth; // 0.4 = naik 40%
+  const CatSlice(this.cat, this.amount, this.share, this.changeVsLastMonth);
+}
+
+class MonthTotals {
+  final DateTime month;
+  final int income;
+  final int expense;
+  const MonthTotals(this.month, this.income, this.expense);
+  int get net => income - expense;
+}
+
+/// Mesin audit & rekomendasi. Murni Dart (mudah dites), tanpa I/O.
+class Insights {
+  final List<Txn> all;
+  final AppSettings s;
+  final DateTime now;
+  Insights(this.all, this.s, {DateTime? now}) : now = now ?? DateTime.now();
+
+  late final DateTime month = monthStart(now);
+  late final List<Txn> monthTx = inMonth(month);
+  late final List<Txn> prevMonthTx =
+      inMonth(DateTime(month.year, month.month - 1));
+
+  List<Txn> inMonth(DateTime m) {
+    final a = monthStart(m), b = nextMonth(m);
+    return all
+        .where((t) => !t.occurredAt.isBefore(a) && t.occurredAt.isBefore(b))
+        .toList();
+  }
+
+  static int sumOf(Iterable<Txn> t, TxType type) =>
+      t.where((e) => e.type == type).fold(0, (a, e) => a + e.amount);
+
+  late final int monthIncome = sumOf(monthTx, TxType.income);
+  late final int monthExpense = sumOf(monthTx, TxType.expense);
+  late final int balance = monthIncome - monthExpense;
+
+  late final int todayExpense = sumOf(
+      monthTx.where((t) => sameDay(t.occurredAt, now)), TxType.expense);
+
+  late final int daysTotal = daysInMonth(now);
+  late final int dayIndex = now.day; // hari ke-n
+  late final int daysLeft = daysTotal - now.day + 1; // termasuk hari ini
+
+  /// Uang yang masih boleh dipakai bulan ini.
+  late final int spendable = () {
+    if (s.monthlyBudget <= 0) return balance;
+    final budgetLeft = s.monthlyBudget - monthExpense;
+    return monthIncome > 0 ? min(budgetLeft, balance) : budgetLeft;
+  }();
+
+  /// Batas aman per hari, dihitung dari awal hari ini.
+  late final int safeDaily = () {
+    final spentBeforeToday = monthExpense - todayExpense;
+    final cap = s.monthlyBudget <= 0
+        ? monthIncome
+        : (monthIncome > 0 ? min(s.monthlyBudget, monthIncome) : s.monthlyBudget);
+    final pool = cap - spentBeforeToday;
+    return max(0, (pool / daysLeft).floor());
+  }();
+
+  late final double todayProgress =
+      safeDaily == 0 ? (todayExpense > 0 ? 1 : 0) : todayExpense / safeDaily;
+
+  late final double avgDailyExpense =
+      monthExpense / max(1, dayIndex);
+  late final int projectedExpense = (avgDailyExpense * daysTotal).round();
+
+  late final double savingsRate =
+      monthIncome == 0 ? 0 : (monthIncome - monthExpense) / monthIncome;
+
+  /// Rata-rata pengeluaran bulanan 3 bulan terakhir (tanpa bulan ini).
+  late final int avgMonthlyExpense = () {
+    final totals = [1, 2, 3]
+        .map((i) => sumOf(inMonth(DateTime(month.year, month.month - i)),
+            TxType.expense))
+        .where((v) => v > 0)
+        .toList();
+    if (totals.isEmpty) return projectedExpense;
+    return (totals.reduce((a, b) => a + b) / totals.length).round();
+  }();
+
+  /// Streak hari berturut-turut yang ada catatannya.
+  late final int streak = () {
+    final days = all.map((t) => dayOnly(t.occurredAt)).toSet();
+    var d = dayOnly(now);
+    if (!days.contains(d)) d = d.subtract(const Duration(days: 1));
+    var n = 0;
+    while (days.contains(d)) {
+      n++;
+      d = d.subtract(const Duration(days: 1));
+    }
+    return n;
+  }();
+
+  // ---------- Grafik ----------
+  List<MonthTotals> lastMonths(int n) => List.generate(n, (i) {
+        final m = DateTime(month.year, month.month - (n - 1 - i));
+        final tx = inMonth(m);
+        return MonthTotals(m, sumOf(tx, TxType.income), sumOf(tx, TxType.expense));
+      });
+
+  List<CatSlice> categoryBreakdown(DateTime m) {
+    final tx = inMonth(m).where((t) => t.isExpense);
+    final prev = inMonth(DateTime(m.year, m.month - 1)).where((t) => t.isExpense);
+    final total = tx.fold<int>(0, (a, t) => a + t.amount);
+    final byCat = <String, int>{};
+    for (final t in tx) {
+      byCat[t.category] = (byCat[t.category] ?? 0) + t.amount;
+    }
+    final prevByCat = <String, int>{};
+    for (final t in prev) {
+      prevByCat[t.category] = (prevByCat[t.category] ?? 0) + t.amount;
+    }
+    final list = byCat.entries.map((e) {
+      final p = prevByCat[e.key];
+      return CatSlice(categoryOf(e.key), e.value,
+          total == 0 ? 0 : e.value / total, p == null || p == 0 ? null : e.value / p - 1);
+    }).toList()
+      ..sort((a, b) => b.amount.compareTo(a.amount));
+    return list;
+  }
+
+  /// Total kumulatif per hari dalam bulan [m] (default: pengeluaran).
+  List<int> cumulativeDaily(DateTime m, {TxType type = TxType.expense}) {
+    final n = daysInMonth(m);
+    final perDay = List<int>.filled(n, 0);
+    for (final t in inMonth(m).where((t) => t.type == type)) {
+      perDay[t.occurredAt.day - 1] += t.amount;
+    }
+    var acc = 0;
+    return [for (final v in perDay) acc += v];
+  }
+
+  // ---------- Audit harian ----------
+  List<DayAudit> auditMonth(DateTime m) {
+    final tx = inMonth(m);
+    final n = daysInMonth(m);
+    final expenses = List<int>.filled(n, 0);
+    for (final t in tx.where((t) => t.isExpense)) {
+      expenses[t.occurredAt.day - 1] += t.amount;
+    }
+    final nonZero = expenses.where((e) => e > 0).toList()..sort();
+    final median = nonZero.isEmpty ? 0 : nonZero[nonZero.length ~/ 2];
+    final dailyBudget = s.monthlyBudget > 0
+        ? s.monthlyBudget / n
+        : (avgMonthlyExpense > 0 ? avgMonthlyExpense / n : median.toDouble());
+
+    return List.generate(n, (i) {
+      final day = DateTime(m.year, m.month, i + 1);
+      final dt = tx.where((t) => t.occurredAt.day == i + 1).toList();
+      final exp = expenses[i];
+      final inc = sumOf(dt, TxType.income);
+      DayVerdict v;
+      if (dt.isEmpty) {
+        v = DayVerdict.none;
+      } else if (dailyBudget <= 0) {
+        v = DayVerdict.aman;
+      } else if (exp <= dailyBudget * 0.7) {
+        v = DayVerdict.hemat;
+      } else if (exp <= dailyBudget) {
+        v = DayVerdict.aman;
+      } else {
+        v = DayVerdict.boros;
+      }
+      final byCat = <String, int>{};
+      for (final t in dt.where((t) => t.isExpense)) {
+        byCat[t.category] = (byCat[t.category] ?? 0) + t.amount;
+      }
+      final top = byCat.isEmpty
+          ? null
+          : categoryOf((byCat.entries.toList()
+                ..sort((a, b) => b.value.compareTo(a.value)))
+              .first
+              .key);
+      return DayAudit(day, exp, inc, dt, v,
+          median > 0 && exp > median * 2 && nonZero.length >= 4, top);
+    });
+  }
+
+  // ---------- Rekomendasi ----------
+  List<Advice> recommendations() {
+    final out = <Advice>[];
+
+    if (monthTx.isEmpty) {
+      return const [
+        Advice('wave', 'Mulai dari satu catatan',
+            'Catat pemasukan bulan ini dulu, lalu pengeluaran harian lewat widget. Rekomendasi akan makin akurat setelah ±7 hari data.',
+            Tone.info),
+      ];
+    }
+
+    if (monthIncome == 0) {
+      out.add(const Advice('gaji', 'Pemasukan belum dicatat',
+          'Tambahkan gaji/pemasukan bulan ini supaya sisa uang & batas harian bisa dihitung dengan benar.',
+          Tone.info));
+    }
+
+    // 1. Batas aman per hari
+    if (spendable > 0) {
+      out.add(Advice('target', 'Batas aman: ${rpShort(safeDaily)}/hari',
+          'Sisa ${rp(spendable)} untuk $daysLeft hari ke depan. Selama pengeluaran harian di bawah angka ini, bulan ini aman.',
+          Tone.good));
+    } else if (monthIncome > 0 || s.monthlyBudget > 0) {
+      out.add(Advice('alert', 'Sudah lewat batas',
+          'Pengeluaran sudah melebihi ${s.monthlyBudget > 0 ? 'budget' : 'pemasukan'} sebesar ${rp(-spendable)}. Tahan belanja non-esensial sampai akhir bulan.',
+          Tone.bad));
+    }
+
+    // 2. Proyeksi akhir bulan
+    final cap = s.monthlyBudget > 0 ? s.monthlyBudget : monthIncome;
+    if (cap > 0 && dayIndex >= 5 && projectedExpense > cap) {
+      final over = projectedExpense - cap;
+      final cut = (over / max(1, daysLeft)).round();
+      out.add(Advice('trend_down', 'Proyeksi bocor ${rpShort(over)}',
+          'Dengan ritme sekarang (${rpShort(avgDailyExpense)}/hari), total bulan ini ≈ ${rp(projectedExpense)}. Kurangi ±${rpShort(cut)} per hari untuk kembali aman.',
+          Tone.warn));
+    }
+
+    // 3. Kategori yang melonjak
+    final slices = categoryBreakdown(month);
+    final spikes = slices
+        .where((c) =>
+            c.changeVsLastMonth != null &&
+            c.changeVsLastMonth! > 0.3 &&
+            c.amount > 100000)
+        .toList();
+    if (spikes.isNotEmpty) {
+      final c = spikes.first;
+      out.add(Advice(c.cat.key, '${c.cat.name} naik ${pct(c.changeVsLastMonth!)}',
+          'Bulan ini ${rp(c.amount)} untuk ${c.cat.name.toLowerCase()}, lebih tinggi dari bulan lalu. Coba tetapkan jatah mingguan untuk kategori ini.',
+          Tone.warn));
+    } else if (slices.isNotEmpty && slices.first.share > 0.4) {
+      final c = slices.first;
+      out.add(Advice(c.cat.key, '${pct(c.share)} habis di ${c.cat.name}',
+          'Satu kategori menyerap hampir setengah pengeluaran. Cek apakah ada yang bisa dipangkas atau diganti alternatif lebih murah.',
+          Tone.info));
+    }
+
+    // 4. Kebocoran kecil (latte factor)
+    final small = monthTx.where((t) => t.isExpense && t.amount <= 30000).toList();
+    final smallSum = small.fold<int>(0, (a, t) => a + t.amount);
+    if (small.length >= 8 && monthExpense > 0 && smallSum / monthExpense > 0.12) {
+      out.add(Advice('leak', 'Bocor halus: ${rpShort(smallSum)}',
+          '${small.length} transaksi kecil (≤ Rp30rb) = ${pct(smallSum / monthExpense)} pengeluaran. Kalau dikurangi separuhnya, kamu hemat ≈ ${rpShort(smallSum / 2 / dayIndex * daysTotal)} sebulan.',
+          Tone.info));
+    }
+
+    // 5. Pola akhir pekan
+    final weekend = monthTx.where((t) => t.isExpense && t.occurredAt.weekday >= 6);
+    final weekday = monthTx.where((t) => t.isExpense && t.occurredAt.weekday < 6);
+    final wkDays = _countDays(6), wdDays = _countDays(1);
+    if (wkDays >= 2 && wdDays >= 4) {
+      final we = weekend.fold<int>(0, (a, t) => a + t.amount) / wkDays;
+      final wd = weekday.fold<int>(0, (a, t) => a + t.amount) / wdDays;
+      if (wd > 0 && we > wd * 1.6) {
+        out.add(Advice('weekend', 'Weekend ${(we / wd).toStringAsFixed(1)}× lebih boros',
+            'Rata-rata ${rpShort(we)}/hari saat weekend vs ${rpShort(wd)} di hari kerja. Rencanakan aktivitas weekend dengan budget tetap.',
+            Tone.info));
+      }
+    }
+
+    // 6. Apa yang dilakukan dengan sisa uang
+    out.addAll(_allocateSurplus());
+
+    // 7. Kebiasaan mencatat
+    if (streak >= 7) {
+      out.add(Advice('streak', 'Streak $streak hari!',
+          'Konsisten mencatat adalah 80% dari kontrol keuangan. Pertahankan!',
+          Tone.good));
+    }
+    return out;
+  }
+
+  int _countDays(int startWeekday) {
+    var n = 0;
+    for (var d = 1; d <= now.day; d++) {
+      final w = DateTime(now.year, now.month, d).weekday;
+      if (startWeekday == 6 ? w >= 6 : w < 6) n++;
+    }
+    return n;
+  }
+
+  /// Saran alokasi sisa uang. Aturan umum budgeting (bukan nasihat investasi).
+  List<Advice> _allocateSurplus() {
+    // Perkiraan sisa di akhir bulan berdasarkan ritme saat ini.
+    final expectedLeft = monthIncome - max(monthExpense, projectedExpense);
+    if (monthIncome == 0 || expectedLeft <= 0) return const [];
+
+    final baseExpense = max(avgMonthlyExpense, projectedExpense);
+    final efTarget = baseExpense * 3; // minimal 3× pengeluaran bulanan
+    final efGap = max(0, efTarget - s.emergencyFund);
+    final left = expectedLeft;
+
+    if (efGap > 0) {
+      final toEf = (left * 0.6).round();
+      final toGoal = (left * 0.3).round();
+      final treat = left - toEf - toGoal;
+      final months = (efGap / max(1, toEf)).ceil();
+      return [
+        Advice('emergency', 'Sisa ±${rpShort(left)}: prioritaskan dana darurat',
+            'Saran alokasi: ${rpShort(toEf)} (60%) ke dana darurat, ${rpShort(toGoal)} (30%) tabungan tujuan, ${rpShort(treat)} (10%) self-reward.\n'
+                'Target dana darurat ${rp(efTarget)} (3× pengeluaran) — kurang ${rp(efGap)}, tercapai ±$months bulan lagi.',
+            Tone.good),
+      ];
+    }
+    final toGoal = (left * 0.5).round();
+    final toLong = (left * 0.3).round();
+    final treat = left - toGoal - toLong;
+    return [
+      Advice('growth', 'Dana darurat aman — sisa ±${rpShort(left)}',
+          'Saran alokasi: ${rpShort(toGoal)} (50%) tabungan tujuan (liburan, gadget, DP), ${rpShort(toLong)} (30%) tabungan/investasi jangka panjang sesuai profil risikomu, ${rpShort(treat)} (20%) self-reward tanpa rasa bersalah.',
+          Tone.good),
+    ];
+  }
+}

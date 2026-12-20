@@ -1,0 +1,210 @@
+"""Buat ulang android/.../QuickParser.kt dari kamus di lib/services/quick_parser.dart.
+
+Jalankan dari folder project setiap kali kamus Dart diubah:
+    python tool/gen_quick_parser_kt.py
+"""
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SRC = (ROOT / 'lib/services/quick_parser.dart').read_text(encoding='utf-8')
+OUT = ROOT / 'android/app/src/main/kotlin/com/dompetku/dompetku/QuickParser.kt'
+
+
+def dict_lists(name):
+    b = SRC[SRC.index(f'static const {name}'):]
+    b = b[:b.index('};')]
+    return [(m.group(1), re.findall(r"'([^']*)'", m.group(2)))
+            for m in re.finditer(r"'(\w+)':\s*\[(.*?)\]", b, re.S)]
+
+
+def q(w):
+    return '"' + w.replace('"', '\\"') + '"'
+
+
+exp = dict_lists('expenseKeywords')
+inc = dict_lists('incomeKeywords')
+ev_block = SRC[SRC.index('static const expenseVerbs'):]
+ev_block = ev_block[:ev_block.index('};')]
+ev = re.findall(r"'([^']*)':\s*'([^']*)'", ev_block)
+iv_block = SRC[SRC.index('static const incomeVerbs'):]
+iv_block = iv_block[:iv_block.index('];')]
+iv = re.findall(r"'([^']*)'", iv_block.split('[', 1)[1])
+
+
+def kt_map(entries):
+    return '\n'.join(f'        {q(k)} to listOf({", ".join(q(w) for w in kws)}),' for k, kws in entries)
+
+
+code = f'''package com.dompetku.dompetku
+
+// FILE INI DIBUAT OTOMATIS oleh tool/gen_quick_parser_kt.py dari
+// lib/services/quick_parser.dart. Jangan diedit langsung: ubah versi Dart,
+// lalu jalankan `python tool/gen_quick_parser_kt.py`.
+
+/** Pengurai kalimat transaksi, mis. "Isi bensin 500 rb" -> Rp 500.000, transport. */
+object QuickParser {{
+    data class Result(
+        val amount: Long?,
+        val income: Boolean,
+        val category: String,
+        val note: String,
+        val typeDetected: Boolean,
+        val expenseCategory: String,
+        val incomeCategory: String,
+        val accountId: String?,
+    ) {{
+        fun categoryFor(income: Boolean) = if (income) incomeCategory else expenseCategory
+    }}
+
+    val expenseKeywords: Map<String, List<String>> = linkedMapOf(
+{kt_map(exp)}
+    )
+
+    val incomeKeywords: Map<String, List<String>> = linkedMapOf(
+{kt_map(inc)}
+    )
+
+    /** Kata kerja memberi/membayar -> pengeluaran; nilai = kategori cadangan. */
+    val expenseVerbs: Map<String, String> = linkedMapOf(
+{chr(10).join(f"        {q(k)} to {q(v)}," for k, v in ev)}
+    )
+
+    /** Kata kerja menerima -> pemasukan. */
+    val incomeVerbs: List<String> = listOf({", ".join(q(w) for w in iv)})
+
+    private val amountRe = Regex(
+        """(rp\\.?\\s*)?(\\d+(?:[.,]\\d+)*)\\s*(ribu|rb|k|juta|jt|miliar|m)?(?![a-z])""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val kwRegex = HashMap<String, Regex>()
+
+    /** [accounts]: pasangan (id, nama) rekening milik user. */
+    fun parse(
+        input: String,
+        defaultIncome: Boolean,
+        accounts: List<Pair<String, String>> = emptyList(),
+    ): Result {{
+        var text = input.trim()
+
+        // ---- Rekening: nama terpanjang yang muncul sebagai kata utuh ----
+        var accountId: String? = null
+        for ((id, name) in accounts.sortedByDescending {{ it.second.length }}) {{
+            val n = name.trim().lowercase()
+            if (n.isEmpty()) continue
+            val re = Regex(
+                "(?:\\\\b(?:pakai|pake|via|dari|lewat|ke|di)\\\\s+)?(?<![a-z0-9])" +
+                    Regex.escape(n) + "(?![a-z0-9])"
+            )
+            val m = re.find(text.lowercase()) ?: continue
+            accountId = id
+            text = (text.substring(0, m.range.first) + " " + text.substring(m.range.last + 1)).trim()
+            break
+        }}
+        val lower = text.lowercase()
+
+        // ---- Nominal ----
+        var amount: Long? = null
+        var used: MatchResult? = null
+        val matches = amountRe.findAll(lower).toList()
+        for (m in matches) {{
+            if (m.groups[1] != null || m.groups[3] != null) {{
+                amount = value(m.groupValues[2], m.groups[3]?.value)
+                used = m
+                break
+            }}
+        }}
+        if (amount == null) {{
+            for (m in matches) {{
+                val v = value(m.groupValues[2], null)
+                if (v != null && v >= 100 && (amount == null || v > amount)) {{
+                    amount = v
+                    used = m
+                }}
+            }}
+        }}
+        if (amount != null && (amount <= 0 || amount > 1_000_000_000_000L)) amount = null
+
+        // ---- Tipe & kategori ----
+        var income = defaultIncome
+        var detected = false
+        if (lower.startsWith("+")) {{ income = true; detected = true }}
+        else if (lower.startsWith("-")) {{ income = false; detected = true }}
+        val inc = match(lower, incomeKeywords)
+        val exp = match(lower, expenseKeywords)
+        val ev = match(lower, expenseVerbs.keys.associateWith {{ listOf(it) }})
+        val iv = match(lower, mapOf("v" to incomeVerbs))
+        if (!detected) {{
+            var t: Boolean? = null
+            if (ev != null || iv != null) {{
+                t = !(ev != null && (iv == null || ev.second < iv.second))
+            }} else if (inc != null && (exp == null || inc.second <= exp.second)) {{
+                t = true
+            }} else if (exp != null) {{
+                t = false
+            }}
+            if (t != null) {{ income = t; detected = true }}
+        }}
+        val verbCat = ev?.let {{ expenseVerbs[it.first] }} ?: ""
+        val expenseCategory = exp?.first ?: if (verbCat.isEmpty()) "lainnya" else verbCat
+        val incomeCategory = inc?.first ?: "masuk_lain"
+        val category = if (income) incomeCategory else expenseCategory
+
+        // ---- Catatan ----
+        var note = if (used == null) text
+            else text.substring(0, used.range.first) + text.substring(used.range.last + 1)
+        note = note
+            .replace(Regex("^[+\\\\-]\\\\s*"), "")
+            .replace(Regex("\\\\s+"), " ")
+            .replace(Regex("\\\\s+([,.])"), "\\$1")
+            .trim()
+            .replace(Regex("[,.\\\\-:]+$"), "")
+            .trim()
+        if (note.isNotEmpty()) note = note[0].uppercaseChar() + note.substring(1)
+        if (note.length > 60) note = note.substring(0, 60)
+
+        return Result(amount, income, category, note, detected, expenseCategory, incomeCategory, accountId)
+    }}
+
+    private fun value(num: String, unit: String?): Long? {{
+        val mult = when (unit?.lowercase()) {{
+            "ribu", "rb", "k" -> 1_000L
+            "juta", "jt" -> 1_000_000L
+            "miliar", "m" -> 1_000_000_000L
+            else -> 1L
+        }}
+        val v: Double? = if (mult == 1L) {{
+            num.replace(Regex("[.,]"), "").toDoubleOrNull()
+        }} else {{
+            val parts = num.split(Regex("[.,]"))
+            if (parts.size == 2 && parts[1].length != 3) "${{parts[0]}}.${{parts[1]}}".toDoubleOrNull()
+            else num.replace(Regex("[.,]"), "").toDoubleOrNull()
+        }}
+        return v?.let {{ Math.round(it * mult) }}
+    }}
+
+    /** (kategori, posisi) — paling awal menang; seri -> kata kunci terpanjang. */
+    private fun match(lower: String, dict: Map<String, List<String>>): Pair<String, Int>? {{
+        var bestKey: String? = null
+        var bestPos = Int.MAX_VALUE
+        var bestLen = 0
+        for ((key, kws) in dict) {{
+            for (kw in kws) {{
+                val re = kwRegex.getOrPut(kw) {{
+                    Regex("(?<![a-z])" + Regex.escape(kw) + "(?![a-z])")
+                }}
+                val m = re.find(lower) ?: continue
+                val pos = m.range.first
+                if (bestKey == null || pos < bestPos || (pos == bestPos && kw.length > bestLen)) {{
+                    bestKey = key; bestPos = pos; bestLen = kw.length
+                }}
+            }}
+        }}
+        return bestKey?.let {{ it to bestPos }}
+    }}
+}}
+'''
+OUT.write_text(code, encoding='utf-8')
+print(f'OK: {len(exp)} kategori pengeluaran, {len(inc)} pemasukan, '
+      f'{len(ev)} kata kerja keluar, {len(iv)} kata kerja masuk -> {OUT.name}')

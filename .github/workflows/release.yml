@@ -1,0 +1,93 @@
+# Setiap push ke branch main: test, build APK rilis, lalu terbitkan sebagai
+# GitHub Release. Aplikasi mengecek rilis terbaru dan menawarkan update.
+#
+# Secrets yang wajib diisi (Settings > Secrets and variables > Actions):
+#   SUPABASE_URL, SUPABASE_ANON_KEY  -> sama dengan env.json
+#   KEYSTORE_BASE64                  -> isi android/keystore/dompetku-release.jks (base64)
+#   KEYSTORE_PASSWORD                -> password di android/key.properties
+name: Rilis APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Commit dengan "[skip release]" di pesannya tidak dirilis.
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+          cache: true
+
+      - name: Pasang dependensi
+        run: flutter pub get
+
+      - name: Test
+        run: flutter test
+
+      - name: Siapkan konfigurasi & kunci (tidak pernah dicetak ke log)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 / KEYSTORE_PASSWORD belum diisi."; exit 1
+          fi
+          jq -n --arg u "$SUPABASE_URL" --arg k "$SUPABASE_ANON_KEY" --arg r "$GITHUB_REPOSITORY" \
+            '{SUPABASE_URL: $u, SUPABASE_ANON_KEY: $k, UPDATE_REPO: $r}' > env.json
+          mkdir -p android/keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/dompetku-release.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=dompetku\nstoreFile=../keystore/dompetku-release.jks\n' \
+            "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > android/key.properties
+
+      - name: Build APK
+        id: build
+        run: |
+          set -euo pipefail
+          # Nomor build selalu naik (dimulai dari 100 agar di atas build lokal).
+          BUILD=$((100 + ${{ github.run_number }}))
+          VERSION=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+          flutter build apk --release --build-number="$BUILD" --build-name="$VERSION" \
+            --obfuscate --split-debug-info=build/symbols --dart-define-from-file=env.json
+          cp build/app/outputs/flutter-apk/app-release.apk dompetku.apk
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$(sha256sum dompetku.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Terbitkan rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          NOTES=$(printf '%s' "${MSG:-Pembaruan}" | head -n 5)
+          printf '%s\n\nsha256: %s\n' "$NOTES" "${{ steps.build.outputs.sha }}" > notes.md
+          gh release create "build-${{ steps.build.outputs.build }}" dompetku.apk \
+            --title "Dompetku ${{ steps.build.outputs.version }} (build ${{ steps.build.outputs.build }})" \
+            --notes-file notes.md --latest
+
+      - name: Bersihkan kunci
+        if: always()
+        run: rm -f android/key.properties android/keystore/dompetku-release.jks env.json

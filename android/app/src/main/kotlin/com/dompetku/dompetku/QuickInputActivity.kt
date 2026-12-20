@@ -1,0 +1,348 @@
+package com.dompetku.dompetku
+
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import es.antonborri.home_widget.HomeWidgetBackgroundIntent
+import es.antonborri.home_widget.HomeWidgetPlugin
+import org.json.JSONArray
+
+/**
+ * Pop-up kecil di atas home screen: user cukup mengetik kalimat bebas
+ * ("Isi bensin 500rb"), nominal & kategori dibaca otomatis (QuickParser).
+ * exported=false: hanya bisa dibuka dari shortcut milik app ini.
+ */
+class QuickInputActivity : Activity() {
+    companion object {
+        const val EXTRA_TYPE = "type"
+        private const val LIME = 0xFFD4FF3A.toInt()
+        private const val MINT = 0xFF6BF0C3.toInt()
+        private const val BLACK = 0xFF0A0A0E.toInt()
+        private const val MUTED = 0xFF8B8B9A.toInt()
+        private const val FAINT = 0xFF55556A.toInt()
+        private const val TEXT = 0xFFF5F5F7.toInt()
+        private const val CHIP = 0xFF262632.toInt()
+    }
+
+    private var tabIncome = false // tab yang dipilih user
+    private var income = false // tipe efektif (bisa berubah karena kata kunci)
+    private var category = "lainnya"
+    private var catManual = false
+    private var typeManual = false // user memilih jenis sendiri -> jangan ditimpa
+    private var amount: Long? = null
+    private var note = ""
+    private var saving = false
+
+    private data class Acc(val id: String, val name: String)
+    private var accounts: List<Acc> = emptyList()
+    private var defaultAcc: String? = null
+    private var accountId: String? = null
+    private var accManual = false
+    private lateinit var accs: LinearLayout
+
+    private lateinit var sheet: View
+    private lateinit var text: EditText
+    private lateinit var cats: LinearLayout
+    private lateinit var error: TextView
+    private var sheetPadBottom = 0
+
+    private val list get() = if (income) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats
+    private val accent get() = if (income) MINT else LIME
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Belum login -> buka aplikasi untuk masuk.
+        val data = HomeWidgetPlugin.getData(this)
+        if (data.getString("logged_in", "false") != "true") {
+            openApp()
+            return
+        }
+        accounts = try {
+            val arr = JSONArray(data.getString("accounts_json", "[]") ?: "[]")
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Acc(o.getString("id"), o.getString("name"))
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        defaultAcc = data.getString("default_account", "")?.takeIf { id -> accounts.any { it.id == id } }
+        accountId = defaultAcc
+
+        setContentView(R.layout.quick_input)
+        fitAboveKeyboard()
+
+        tabIncome = intent.getStringExtra(EXTRA_TYPE) == "income"
+        income = tabIncome
+        category = list.first().key
+
+        sheet = findViewById(R.id.sheet)
+        text = findViewById(R.id.q_text)
+        cats = findViewById(R.id.q_cats)
+        error = findViewById(R.id.q_error)
+        accs = findViewById(R.id.q_accs)
+        findViewById<View>(R.id.q_accs_scroll).visibility =
+            if (accounts.isEmpty()) View.GONE else View.VISIBLE
+        sheetPadBottom = sheet.paddingBottom
+
+        findViewById<View>(R.id.scrim).setOnClickListener { finish() }
+        findViewById<TextView>(R.id.q_expense).setOnClickListener { setTab(false) }
+        findViewById<TextView>(R.id.q_income).setOnClickListener { setTab(true) }
+        findViewById<TextView>(R.id.q_save).setOnClickListener { save() }
+        findViewById<TextView>(R.id.q_open_app).setOnClickListener { openApp() }
+        findViewById<TextView>(R.id.q_type_auto).setOnClickListener {
+            typeManual = false
+            catManual = false
+            reparse()
+        }
+
+        text.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = reparse()
+        })
+        text.setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_DONE) { save(); true } else false
+        }
+
+        render()
+        text.requestFocus()
+        text.postDelayed({
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(text, InputMethodManager.SHOW_IMPLICIT)
+        }, 80)
+    }
+
+    /**
+     * Android 15+ memaksa edge-to-edge sehingga adjustResize tidak lagi
+     * menggeser jendela. Kita baca tinggi keyboard (IME inset) sendiri dan
+     * angkat lembar input tepat di atasnya.
+     */
+    @Suppress("DEPRECATION")
+    private fun fitAboveKeyboard() {
+        val root = findViewById<View>(R.id.scrim)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        }
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val bottom = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.ime() or WindowInsets.Type.navigationBars()).bottom
+            } else {
+                insets.systemWindowInsetBottom
+            }
+            sheet.setPadding(sheet.paddingLeft, sheet.paddingTop, sheet.paddingRight, sheetPadBottom + bottom)
+            insets
+        }
+    }
+
+    /** User mengetuk Pengeluaran/Pemasukan: dikunci sampai "Kembali ke otomatis". */
+    private fun setTab(inc: Boolean) {
+        tabIncome = inc
+        typeManual = text.text.isNotBlank()
+        catManual = false
+        income = inc
+        reparse(force = true)
+    }
+
+    private fun reparse(force: Boolean = false) {
+        val raw = text.text.toString()
+        if (raw.isBlank()) {
+            amount = null
+            note = ""
+            if (!accManual) accountId = defaultAcc
+            if (force || income != tabIncome) {
+                income = tabIncome
+                category = list.first().key
+            }
+        } else {
+            val r = QuickParser.parse(raw, tabIncome, accounts.map { it.id to it.name })
+            if (!accManual) accountId = r.accountId ?: defaultAcc
+            amount = r.amount
+            note = r.note
+            if (!typeManual && income != r.income) {
+                income = r.income
+                catManual = false
+            }
+            if (!catManual) category = r.categoryFor(income)
+        }
+        error.visibility = View.GONE
+        render()
+    }
+
+    private fun dp(v: Int) =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+
+    private fun pill(color: Int, radius: Int = 99) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun render() {
+        val exp = findViewById<TextView>(R.id.q_expense)
+        val inc = findViewById<TextView>(R.id.q_income)
+        exp.background = pill(if (!income) LIME else 0)
+        exp.setTextColor(if (!income) BLACK else MUTED)
+        inc.background = pill(if (income) MINT else 0)
+        inc.setTextColor(if (income) BLACK else MUTED)
+
+        val typeRow = findViewById<View>(R.id.q_type_row)
+        typeRow.visibility = if (text.text.isBlank()) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.q_type_hint).text =
+            if (typeManual) "Jenis dipilih manual"
+            else "Jenis ditebak otomatis · ketuk di atas untuk ganti"
+        findViewById<TextView>(R.id.q_type_auto).apply {
+            visibility = if (typeManual) View.VISIBLE else View.GONE
+            setTextColor(accent)
+        }
+
+        val amt = findViewById<TextView>(R.id.q_amount)
+        val a = amount
+        if (a == null) {
+            amt.text = if (text.text.isBlank()) "Rp 0" else "Rp 0 · tulis nominalnya"
+            amt.setTextColor(FAINT)
+            amt.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (text.text.isBlank()) 26f else 18f)
+        } else {
+            amt.text = "${if (income) "+" else "−"}Rp ${WidgetRenderer.formatRp(a)}"
+            amt.setTextColor(accent)
+            amt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+        }
+        findViewById<TextView>(R.id.q_note_preview).text = note
+
+        val save = findViewById<TextView>(R.id.q_save)
+        val ready = a != null
+        save.background = pill(if (ready) accent else CHIP, 18)
+        save.setTextColor(if (ready) BLACK else FAINT)
+        save.text = if (income) "Simpan pemasukan" else "Simpan pengeluaran"
+
+        cats.removeAllViews()
+        var selView: View? = null
+        list.forEach { c ->
+            val sel = c.key == category
+            val chip = TextView(this).apply {
+                text = c.name
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(if (sel) BLACK else TEXT)
+                gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0)
+                background = pill(if (sel) accent else CHIP)
+                setOnClickListener {
+                    category = c.key
+                    catManual = true
+                    render()
+                }
+            }
+            if (sel) selView = chip
+            cats.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply { marginEnd = dp(8) })
+        }
+        renderAccounts()
+
+        // Pastikan kategori terpilih terlihat.
+        selView?.let { v ->
+            findViewById<HorizontalScrollView>(R.id.q_cats_scroll).post {
+                findViewById<HorizontalScrollView>(R.id.q_cats_scroll)
+                    .smoothScrollTo((v.left - dp(24)).coerceAtLeast(0), 0)
+            }
+        }
+    }
+
+    private fun renderAccounts() {
+        if (accounts.isEmpty()) return
+        accs.removeAllViews()
+        val items = accounts.map { Triple(it.id as String?, it.name, it.id == accountId) } +
+            Triple(null, "Tanpa rekening", accountId == null)
+        items.forEach { (id, label, sel) ->
+            val chip = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(if (sel) BLACK else TEXT)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                background = pill(if (sel) TEXT else CHIP)
+                setOnClickListener {
+                    accountId = id
+                    accManual = true
+                    renderAccounts()
+                }
+            }
+            accs.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply { marginEnd = dp(8) })
+        }
+    }
+
+    private fun save() {
+        if (saving) return
+        val value = amount
+        if (value == null) {
+            error.text = if (text.text.isBlank())
+                "Ketik dulu, mis. \"Makan siang 25rb\""
+            else
+                "Nominal belum terbaca. Tambahkan angka, mis. 25rb atau 25000"
+            error.visibility = View.VISIBLE
+            return
+        }
+        saving = true
+        val cat = list.firstOrNull { it.key == category } ?: list.first()
+        val type = if (income) "income" else "expense"
+        val uri = Uri.parse(
+            "dompetku://save?type=$type&amount=$value&cat=${cat.key}" +
+                "&note=${Uri.encode(note)}&n=${System.currentTimeMillis()}" +
+                (accountId?.let { "&acc=${Uri.encode(it)}" } ?: "")
+        )
+        HomeWidgetBackgroundIntent.getBroadcast(this, uri).send()
+        SyncWorker.schedule(this)
+
+        // Status langsung di shortcut sambil Dart menyimpan.
+        WidgetRenderer.input(this).edit()
+            .putString("status", "Menyimpan…")
+            .putBoolean("status_err", false)
+            .putLong("status_at", System.currentTimeMillis())
+            .commit()
+        val mgr = AppWidgetManager.getInstance(this)
+        for (id in WidgetRenderer.ids(this)) {
+            mgr.partiallyUpdateAppWidget(id, WidgetRenderer.partial(this))
+        }
+
+        Toast.makeText(
+            this,
+            "Tersimpan: ${cat.name} · Rp ${WidgetRenderer.formatRp(value)}",
+            Toast.LENGTH_SHORT
+        ).show()
+        finish()
+    }
+
+    private fun openApp() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .setAction("es.antonborri.home_widget.action.LAUNCH")
+                .setData(Uri.parse("dompetku://open"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        finish()
+    }
+}

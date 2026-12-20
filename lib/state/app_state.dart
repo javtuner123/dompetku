@@ -1,0 +1,499 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/env.dart';
+import '../data/db.dart';
+import '../services/holiday_service.dart';
+import '../services/salary_service.dart';
+import '../services/update_service.dart';
+import '../data/goals.dart';
+import '../data/models.dart';
+import '../data/settings_store.dart';
+import '../data/sync_service.dart';
+import '../services/insights.dart';
+import '../services/lock_service.dart';
+import '../services/notification_service.dart';
+import '../services/widget_service.dart';
+
+enum SyncState { idle, syncing, offline, error }
+
+class AppState extends ChangeNotifier with WidgetsBindingObserver {
+  List<Txn> txns = [];
+  List<Account> accounts = [];
+  /// Saldo per rekening (id -> rupiah), dihitung dari transaksi.
+  Map<String, int> balances = {};
+  int get totalBalance => balances.values.fold(0, (a, b) => a + b);
+  /// Rekening yang dipilih otomatis saat mencatat (pengaturan HP ini).
+  String? defaultAccountId;
+  /// Server masih memakai schema.sql lama (tabel rekening belum ada).
+  bool serverOutdated = false;
+
+  Account? accountById(String? id) {
+    if (id == null) return null;
+    for (final a in accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// Rekening default yang masih ada (atau rekening pertama).
+  String? get activeDefaultAccountId =>
+      accountById(defaultAccountId)?.id ?? (accounts.isEmpty ? null : accounts.first.id);
+  AppSettings settings = const AppSettings();
+  late Insights insights = Insights(const [], settings);
+
+  /// Mode offline (tanpa env.json) tidak memerlukan login.
+  bool get requiresLogin => Env.hasSupabase;
+  bool loggedIn = false;
+  bool onboarded = false;
+  String? email;
+
+  SyncState syncState = SyncState.idle;
+  DateTime? lastSyncAt;
+  int pending = 0;
+  bool widgetInstalled = true;
+
+  // ---------- Keamanan perangkat ----------
+  /// Kunci aplikasi (sidik jari / wajah / PIN layar HP).
+  bool appLock = false;
+  bool _locked = false;
+  /// Sembunyikan dari recent apps & blok screenshot.
+  bool secureScreen = true;
+
+  /// Layar kunci tampil hanya bila ada data yang perlu dilindungi.
+  bool get locked => _locked && appLock && (loggedIn || !requiresLogin);
+
+  /// Kunci lagi bila app di background lebih lama dari ini.
+  static const lockAfter = Duration(seconds: 30);
+  DateTime? _pausedAt;
+  bool _authenticating = false;
+  bool _observing = false;
+
+  StreamSubscription<List<ConnectivityResult>>? _net;
+  Timer? _retry;
+  bool _online = true;
+
+  Future<void> load() async {
+    loggedIn = await SyncService.isLoggedIn;
+    onboarded = await SettingsStore.isOnboarded();
+    email = await SettingsStore.syncEmail();
+    lastSyncAt = await SettingsStore.lastSyncAt();
+    appLock = await SettingsStore.appLock();
+    secureScreen = await SettingsStore.secureScreen();
+    _locked = appLock; // selalu terkunci saat app baru dibuka
+    if (!_observing) {
+      WidgetsBinding.instance.addObserver(this);
+      _observing = true;
+    }
+    await reload();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_authenticating) return; // dialog sidik jari/PIN memicu pause-resume
+    if (state == AppLifecycleState.paused) {
+      _pausedAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final at = _pausedAt;
+      _pausedAt = null;
+      if (appLock && at != null && DateTime.now().difference(at) >= lockAfter) {
+        _locked = true;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Minta sidik jari / PIN. Kembalikan null bila berhasil, atau pesan error.
+  Future<String?> unlock() async {
+    if (_authenticating) return null;
+    _authenticating = true;
+    final r = await LockService.authenticate('Buka Dompetku untuk melihat keuanganmu');
+    _authenticating = false;
+    _pausedAt = null;
+    if (r == LockResult.ok) {
+      _locked = false;
+      notifyListeners();
+      return null;
+    }
+    return LockService.message(r);
+  }
+
+  /// Aktifkan kunci perlu verifikasi dulu (memastikan kunci layar HP ada
+  /// dan pemiliknya yang mengaktifkan). Kembalikan pesan error atau null.
+  Future<String?> setAppLock(bool on) async {
+    if (on == appLock) return null;
+    if (!await LockService.available()) {
+      return 'HP ini tidak mendukung kunci sidik jari/PIN.';
+    }
+    _authenticating = true;
+    final r = await LockService.authenticate(
+        on ? 'Verifikasi untuk mengaktifkan kunci' : 'Verifikasi untuk mematikan kunci');
+    _authenticating = false;
+    _pausedAt = null;
+    if (r != LockResult.ok) return LockService.message(r);
+    appLock = on;
+    _locked = false;
+    await SettingsStore.setAppLock(on);
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> setSecureScreen(bool on) async {
+    secureScreen = on;
+    await SettingsStore.setSecureScreen(on);
+    await LockService.setSecureScreen(on);
+    notifyListeners();
+  }
+
+  // ---------- Update aplikasi (GitHub Releases) ----------
+  UpdateInfo? update;
+  AppVersion? version;
+  double? updateProgress; // null = tidak sedang mengunduh
+  String? updateError;
+
+  Future<void> checkUpdate({bool force = false}) async {
+    version ??= await UpdateService.current();
+    try {
+      update = await UpdateService.check(force: force);
+      updateError = null;
+    } catch (_) {
+      if (force) updateError = 'Tidak bisa cek update. Periksa internet.';
+    }
+    notifyListeners();
+  }
+
+  /// Unduh, verifikasi, lalu buka pemasang Android.
+  Future<void> applyUpdate() async {
+    final u = update;
+    if (u == null || updateProgress != null) return;
+    updateError = null;
+    updateProgress = 0;
+    notifyListeners();
+    try {
+      final path = await UpdateService.download(u, (v) {
+        updateProgress = v;
+        notifyListeners();
+      });
+      final r = await UpdateService.install(path);
+      if (r == InstallResult.needsPermission) {
+        updateError = 'Izinkan "Instal aplikasi tak dikenal" untuk Dompetku, '
+            'lalu ketuk Perbarui lagi.';
+      } else if (r == InstallResult.failed) {
+        updateError = 'Pemasang tidak bisa dibuka. Coba lagi.';
+      }
+    } on UpdateException catch (e) {
+      updateError = e.message;
+    } catch (_) {
+      updateError = 'Unduhan gagal. Periksa internet lalu coba lagi.';
+    } finally {
+      updateProgress = null;
+      notifyListeners();
+    }
+  }
+
+  /// Libur nasional (bawaan + unduhan kalender Google).
+  Map<String, Holiday> holidays = const {};
+
+  /// Perbarui data libur seminggu sekali (bila ada internet).
+  Future<void> refreshHolidays() async {
+    if (await HolidayService.refreshIfStale()) {
+      holidays = await HolidayService.load();
+      if (await SalaryService.runDue(userKey: email ?? 'local') > 0) await reload();
+      notifyListeners();
+    }
+  }
+
+  Future<void> reload() async {
+    // Gaji otomatis yang sudah jatuh tempo dicatat dulu.
+    holidays = await HolidayService.load();
+    if (await SalaryService.runDue(userKey: email ?? 'local') > 0) {
+      WidgetService.refresh();
+      if (requiresLogin) Future.microtask(sync);
+    }
+    txns = await LocalDb.instance.all();
+    accounts = await LocalDb.instance.accounts();
+    defaultAccountId = await SettingsStore.defaultAccount();
+    serverOutdated = await SettingsStore.serverOutdated();
+    settings = await SettingsStore.load();
+    pending = await LocalDb.instance.pendingCount();
+    _recompute();
+  }
+
+  void _recompute() {
+    balances = computeBalances(accounts, txns);
+    insights = Insights(txns, settings);
+    notifyListeners();
+  }
+
+  // ---------- Sync otomatis ----------
+
+  /// Pantau koneksi: begitu internet tersambung, langsung sync.
+  void startAutoSync() {
+    if (!requiresLogin) return;
+    _net ??= Connectivity().onConnectivityChanged.listen((r) {
+      final wasOnline = _online;
+      _online = r.any((e) => e != ConnectivityResult.none);
+      if (_online && !wasOnline) sync();
+      if (!_online) {
+        syncState = SyncState.offline;
+        notifyListeners();
+      }
+    });
+    // Coba ulang berkala selama masih ada data yang belum terkirim.
+    _retry ??= Timer.periodic(const Duration(minutes: 2), (_) {
+      if (pending > 0 && _online) sync();
+    });
+    sync(full: true);
+    refreshHolidays();
+  }
+
+  /// [full] = cocokkan juga data yang dihapus di server (tarik-untuk-refresh,
+  /// saat app dibuka).
+  Future<void> sync({bool full = false}) async {
+    if (!loggedIn || syncState == SyncState.syncing) return;
+    syncState = SyncState.syncing;
+    notifyListeners();
+    final r = await SyncService.sync(forceReconcile: full);
+    switch (r) {
+      case SyncResult.ok:
+        syncState = SyncState.idle;
+        lastSyncAt = DateTime.now();
+      case SyncResult.notLoggedIn:
+        // Sesi dicabut/kedaluwarsa -> kembali ke halaman login.
+        loggedIn = false;
+        syncState = SyncState.idle;
+      case SyncResult.failed:
+        syncState = _online ? SyncState.error : SyncState.offline;
+        WidgetService.scheduleSyncWhenOnline();
+      case SyncResult.notConfigured:
+        syncState = SyncState.idle;
+    }
+    await reload();
+    WidgetService.refresh();
+  }
+
+  /// Dipanggil saat app ke background.
+  Future<void> onPaused() async {
+    if (requiresLogin && await LocalDb.instance.pendingCount() > 0) {
+      await WidgetService.scheduleSyncWhenOnline();
+    }
+  }
+
+  // ---------- Auth ----------
+
+  Future<void> afterAuthenticated() async {
+    loggedIn = true;
+    email = await SettingsStore.syncEmail();
+    onboarded = await SettingsStore.isOnboarded();
+    await reload();
+    notifyListeners();
+    await sync();
+    await NotificationService.schedule(settings);
+  }
+
+  Future<void> completeOnboarding(AppSettings s) async {
+    await SettingsStore.setOnboarded();
+    onboarded = true;
+    await updateSettings(s);
+  }
+
+  Future<void> signOut() async {
+    await SyncService.signOut();
+    await WidgetService.clear();
+    await NotificationService.cancelAll();
+    txns = [];
+    settings = const AppSettings();
+    loggedIn = false;
+    onboarded = false;
+    email = null;
+    lastSyncAt = null;
+    pending = 0;
+    _locked = false;
+    _recompute();
+  }
+
+  // ---------- Transaksi ----------
+
+  Future<Txn> add({
+    required TxType type,
+    required int amount,
+    required String category,
+    String note = '',
+    DateTime? at,
+    String? accountId,
+  }) async {
+    final now = DateTime.now();
+    final t = Txn(
+      id: const Uuid().v4(),
+      type: type,
+      amount: amount,
+      category: category,
+      note: note,
+      occurredAt: at ?? now,
+      updatedAt: now,
+      accountId: accountById(accountId)?.id,
+    );
+    await LocalDb.instance.upsert(t);
+    await _afterChange();
+    return t;
+  }
+
+  /// Ubah transaksi (mis. salah nominal).
+  Future<void> edit(Txn old,
+      {required TxType type,
+      required int amount,
+      required String category,
+      required String note,
+      required DateTime at,
+      String? accountId}) async {
+    await LocalDb.instance.upsert(old.copyWith(
+      type: type,
+      amount: amount,
+      category: category,
+      note: note,
+      occurredAt: at,
+      accountId: accountById(accountId)?.id,
+      updatedAt: DateTime.now(),
+      synced: false,
+    ));
+    await _afterChange();
+  }
+
+  Future<void> remove(Txn t) async {
+    await LocalDb.instance.softDelete(t.id);
+    await _afterChange();
+  }
+
+  Future<void> restore(Txn t) async {
+    await LocalDb.instance.upsert(
+        t.copyWith(deleted: false, synced: false, updatedAt: DateTime.now()));
+    await _afterChange();
+  }
+
+  Future<void> _afterChange() async {
+    await reload();
+    WidgetService.refresh();
+    sync();
+  }
+
+  // ---------- Rekening ----------
+
+  Future<Account> addAccount(String name, String icon, int balance) async {
+    final a = Account(
+      id: const Uuid().v4(),
+      name: name.trim(),
+      icon: icon,
+      opening: balance,
+      sort: accounts.length,
+      updatedAt: DateTime.now(),
+    );
+    await LocalDb.instance.upsertAccount(a);
+    if (accounts.isEmpty) await setDefaultAccount(a.id);
+    await _afterChange();
+    return a;
+  }
+
+  Future<void> updateAccount(Account a, {String? name, String? icon}) async {
+    await LocalDb.instance.upsertAccount(a.copyWith(
+        name: name?.trim(), icon: icon, updatedAt: DateTime.now(), synced: false));
+    await _afterChange();
+  }
+
+  /// Cocokkan dengan saldo asli di aplikasi bank. Mengembalikan selisihnya
+  /// (positif = ternyata lebih banyak dari catatan).
+  Future<int> setActualBalance(Account a, int actual) async {
+    final diff = actual - (balances[a.id] ?? a.opening);
+    if (diff != 0) {
+      await LocalDb.instance.upsertAccount(a.copyWith(
+          opening: a.opening + diff, updatedAt: DateTime.now(), synced: false));
+      await _afterChange();
+    }
+    return diff;
+  }
+
+  /// Pindah saldo antar rekening (top up e-wallet, tarik tunai, dll.).
+  /// Bukan pemasukan/pengeluaran, jadi statistik tidak berubah.
+  Future<void> transfer(Account from, Account to, int amount) async {
+    final now = DateTime.now();
+    await LocalDb.instance.upsertAccount(
+        from.copyWith(opening: from.opening - amount, updatedAt: now, synced: false));
+    await LocalDb.instance.upsertAccount(
+        to.copyWith(opening: to.opening + amount, updatedAt: now, synced: false));
+    await _afterChange();
+  }
+
+  /// Hapus rekening. Transaksinya tetap ada, hanya tidak terikat rekening.
+  Future<void> deleteAccount(Account a) async {
+    await LocalDb.instance.upsertAccount(
+        a.copyWith(deleted: true, updatedAt: DateTime.now(), synced: false));
+    await _afterChange();
+  }
+
+  // ---------- Target ----------
+
+  /// (rata-rata sisa uang per bulan, jumlah bulan dasar hitungan).
+  (int, int) get savingHabit => GoalPlan.savingHabit(
+      [for (final m in insights.lastMonths(7)) (m.income, m.expense)]);
+
+  /// Dana terkumpul: saldo kantong tertaut, atau isian manual.
+  int goalSaved(Goal g) {
+    final acc = accountById(g.accountId);
+    return acc == null ? g.saved : (balances[acc.id] ?? 0).clamp(0, Goal.maxAmount);
+  }
+
+  GoalPlan planFor(Goal g) {
+    final (habit, basis) = savingHabit;
+    return GoalPlan(
+      saved: goalSaved(g),
+      target: g.target,
+      monthlySaving: habit,
+      basisMonths: basis,
+      now: DateTime.now(),
+      deadline: g.deadline,
+    );
+  }
+
+  Future<void> saveGoal(Goal g) async {
+    final list = [...settings.goals];
+    final i = list.indexWhere((x) => x.id == g.id);
+    if (i >= 0) {
+      list[i] = g;
+    } else if (list.length < Goal.maxGoals) {
+      list.add(g);
+    }
+    await updateSettings(settings.copyWith(goals: list));
+  }
+
+  Future<void> deleteGoal(Goal g) => updateSettings(
+      settings.copyWith(goals: settings.goals.where((x) => x.id != g.id).toList()));
+
+  Future<void> setDefaultAccount(String? id) async {
+    defaultAccountId = id;
+    await SettingsStore.setDefaultAccount(id);
+    notifyListeners();
+  }
+
+  Future<void> updateSettings(AppSettings s) async {
+    settings = s;
+    await SettingsStore.save(s);
+    _recompute();
+    await NotificationService.schedule(s);
+    WidgetService.refresh();
+    sync();
+  }
+
+  Future<void> checkWidget() async {
+    widgetInstalled = await WidgetService.hasInstalledWidget();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _net?.cancel();
+    _retry?.cancel();
+    super.dispose();
+  }
+}

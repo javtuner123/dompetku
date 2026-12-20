@@ -1,0 +1,361 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'goals.dart';
+
+class AppSettings {
+  final String name;
+  final int monthlyBudget; // batas pengeluaran per bulan, 0 = belum diatur
+  final int reminderHour;
+  final int reminderMinute;
+  final bool reminderOn;
+  final int emergencyFund; // dana darurat yang sudah terkumpul
+  final bool widgetPrivacy; // sembunyikan nominal di shortcut home screen
+  final List<Goal> goals; // target tabungan
+
+  // ---- Gaji otomatis ----
+  final bool salaryAuto;
+  final int salaryAmount;
+  final int salaryDay; // 1-31; bila bulan lebih pendek -> tanggal terakhir
+  /// 'exact' | 'fri' (Sabtu & Minggu libur -> Jumat) | 'sat' (Minggu libur -> Sabtu)
+  final String salaryRule;
+  final String? salaryAccountId;
+  /// Tanggal fitur dinyalakan (yyyy-mm-dd): hanya gajian SETELAH tanggal ini
+  /// yang dicatat, agar tidak dobel dengan catatan manual.
+  final String salaryStart;
+  /// Bulan gaji terakhir yang sudah dicatat otomatis (yyyy-mm).
+  final String salaryLast;
+  /// Cuti bersama ikut dihitung sebagai hari libur kantor.
+  final bool salaryCuti;
+
+  const AppSettings({
+    this.name = '',
+    this.monthlyBudget = 0,
+    this.reminderHour = 21,
+    this.reminderMinute = 0,
+    this.reminderOn = true,
+    this.emergencyFund = 0,
+    this.widgetPrivacy = false,
+    this.goals = const [],
+    this.salaryAuto = false,
+    this.salaryAmount = 0,
+    this.salaryDay = 25,
+    this.salaryRule = 'exact',
+    this.salaryAccountId,
+    this.salaryStart = '',
+    this.salaryLast = '',
+    this.salaryCuti = false,
+  });
+
+  AppSettings copyWith({
+    String? name,
+    int? monthlyBudget,
+    int? reminderHour,
+    int? reminderMinute,
+    bool? reminderOn,
+    int? emergencyFund,
+    bool? widgetPrivacy,
+    List<Goal>? goals,
+    bool? salaryAuto,
+    int? salaryAmount,
+    int? salaryDay,
+    String? salaryRule,
+    Object? salaryAccountId = _keepAcc,
+    String? salaryStart,
+    String? salaryLast,
+    bool? salaryCuti,
+  }) =>
+      AppSettings(
+        name: name ?? this.name,
+        monthlyBudget: monthlyBudget ?? this.monthlyBudget,
+        reminderHour: reminderHour ?? this.reminderHour,
+        reminderMinute: reminderMinute ?? this.reminderMinute,
+        reminderOn: reminderOn ?? this.reminderOn,
+        emergencyFund: emergencyFund ?? this.emergencyFund,
+        widgetPrivacy: widgetPrivacy ?? this.widgetPrivacy,
+        goals: goals ?? this.goals,
+        salaryAuto: salaryAuto ?? this.salaryAuto,
+        salaryAmount: salaryAmount ?? this.salaryAmount,
+        salaryDay: salaryDay ?? this.salaryDay,
+        salaryRule: salaryRule ?? this.salaryRule,
+        salaryAccountId: identical(salaryAccountId, _keepAcc)
+            ? this.salaryAccountId
+            : salaryAccountId as String?,
+        salaryStart: salaryStart ?? this.salaryStart,
+        salaryLast: salaryLast ?? this.salaryLast,
+        salaryCuti: salaryCuti ?? this.salaryCuti,
+      );
+
+  Map<String, Object?> get _salaryMap => {
+        'salary_auto': salaryAuto,
+        'salary_amount': salaryAmount,
+        'salary_day': salaryDay,
+        'salary_rule': salaryRule,
+        'salary_account': salaryAccountId,
+        'salary_start': salaryStart,
+        'salary_last': salaryLast,
+        'salary_cuti': salaryCuti,
+      };
+
+  /// Disimpan di user_metadata Supabase agar ikut pindah HP.
+  Map<String, Object> toProfile() => {
+        'name': name,
+        'monthly_budget': monthlyBudget,
+        'reminder_hour': reminderHour,
+        'reminder_minute': reminderMinute,
+        'reminder_on': reminderOn,
+        'emergency_fund': emergencyFund,
+        'widget_privacy': widgetPrivacy,
+        'goals': [for (final g in goals) g.toJson()],
+        ..._salaryMap.map((k, v) => MapEntry(k, v ?? '')),
+      };
+
+  factory AppSettings.fromProfile(Map<String, dynamic> m, AppSettings base) {
+    int i(String k, int d) => m[k] is num ? (m[k] as num).toInt() : d;
+    bool b(String k, bool d) => m[k] is bool ? m[k] as bool : d;
+    String s(String k, String d) => m[k] is String ? m[k] as String : d;
+    return AppSettings(
+      name: s('name', base.name),
+      monthlyBudget: i('monthly_budget', base.monthlyBudget).clamp(0, 1000000000000),
+      reminderHour: i('reminder_hour', base.reminderHour).clamp(0, 23),
+      reminderMinute: i('reminder_minute', base.reminderMinute).clamp(0, 59),
+      reminderOn: b('reminder_on', base.reminderOn),
+      emergencyFund: i('emergency_fund', base.emergencyFund).clamp(0, 1000000000000),
+      widgetPrivacy: b('widget_privacy', base.widgetPrivacy),
+      goals: m.containsKey('goals') ? Goal.listFromJson(m['goals']) : base.goals,
+      salaryAuto: b('salary_auto', base.salaryAuto),
+      salaryAmount: i('salary_amount', base.salaryAmount).clamp(0, 1000000000000),
+      salaryDay: i('salary_day', base.salaryDay).clamp(1, 31),
+      salaryRule: const ['exact', 'fri', 'sat'].contains(m['salary_rule'])
+          ? m['salary_rule'] as String
+          : base.salaryRule,
+      salaryAccountId: m.containsKey('salary_account')
+          ? (s('salary_account', '').isEmpty ? null : s('salary_account', ''))
+          : base.salaryAccountId,
+      salaryStart: s('salary_start', base.salaryStart),
+      salaryLast: s('salary_last', base.salaryLast),
+      salaryCuti: b('salary_cuti', base.salaryCuti),
+    );
+  }
+}
+
+const _keepAcc = Object();
+
+class SettingsStore {
+  static Future<SharedPreferences> _prefs() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload(); // isolate shortcut bisa saja baru menulis
+    return p;
+  }
+
+  static Future<AppSettings> load() async {
+    final p = await _prefs();
+    return AppSettings(
+      name: p.getString('name') ?? '',
+      monthlyBudget: p.getInt('monthlyBudget') ?? 0,
+      reminderHour: p.getInt('reminderHour') ?? 21,
+      reminderMinute: p.getInt('reminderMinute') ?? 0,
+      reminderOn: p.getBool('reminderOn') ?? true,
+      emergencyFund: p.getInt('emergencyFund') ?? 0,
+      widgetPrivacy: p.getBool('widgetPrivacy') ?? false,
+      goals: _goals(p.getString('goals')),
+      salaryAuto: p.getBool('salaryAuto') ?? false,
+      salaryAmount: p.getInt('salaryAmount') ?? 0,
+      salaryDay: p.getInt('salaryDay') ?? 25,
+      salaryRule: p.getString('salaryRule') ?? 'exact',
+      salaryAccountId: p.getString('salaryAccount'),
+      salaryStart: p.getString('salaryStart') ?? '',
+      salaryLast: p.getString('salaryLast') ?? '',
+      salaryCuti: p.getBool('salaryCuti') ?? false,
+    );
+  }
+
+  static List<Goal> _goals(String? raw) {
+    if (raw == null) return const [];
+    try {
+      return Goal.listFromJson(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> save(AppSettings s, {bool markDirty = true}) async {
+    final p = await _prefs();
+    await p.setString('name', s.name);
+    await p.setInt('monthlyBudget', s.monthlyBudget);
+    await p.setInt('reminderHour', s.reminderHour);
+    await p.setInt('reminderMinute', s.reminderMinute);
+    await p.setBool('reminderOn', s.reminderOn);
+    await p.setInt('emergencyFund', s.emergencyFund);
+    await p.setBool('widgetPrivacy', s.widgetPrivacy);
+    await p.setString('goals', jsonEncode([for (final g in s.goals) g.toJson()]));
+    await p.setBool('salaryAuto', s.salaryAuto);
+    await p.setInt('salaryAmount', s.salaryAmount);
+    await p.setInt('salaryDay', s.salaryDay);
+    await p.setString('salaryRule', s.salaryRule);
+    if (s.salaryAccountId == null) {
+      await p.remove('salaryAccount');
+    } else {
+      await p.setString('salaryAccount', s.salaryAccountId!);
+    }
+    await p.setString('salaryStart', s.salaryStart);
+    await p.setString('salaryLast', s.salaryLast);
+    await p.setBool('salaryCuti', s.salaryCuti);
+    if (markDirty) await p.setBool('profile_dirty', true);
+  }
+
+  static Future<bool> profileDirty() async =>
+      (await _prefs()).getBool('profile_dirty') ?? false;
+  static Future<void> setProfileClean() async =>
+      (await _prefs()).setBool('profile_dirty', false);
+
+  static Future<bool> isOnboarded() async =>
+      (await _prefs()).getBool('onboarded') ?? false;
+  static Future<void> setOnboarded([bool v = true]) async =>
+      (await _prefs()).setBool('onboarded', v);
+
+  // --- sesi Supabase (dibagi antara app & isolate shortcut) ---
+  // Token login disimpan di brankas terenkripsi (Android Keystore + AES-GCM),
+  // bukan SharedPreferences biasa. Versi lama dimigrasikan otomatis.
+  static const _vault = FlutterSecureStorage();
+  static const _tokenKey = 'sb_refresh';
+
+  static Future<String?> refreshToken() async {
+    try {
+      final v = await _vault.read(key: _tokenKey);
+      if (v != null) return v;
+    } catch (e) {
+      debugPrint('vault read: $e');
+    }
+    // Migrasi dari penyimpanan lama (teks biasa).
+    final p = await _prefs();
+    final old = p.getString(_tokenKey);
+    if (old != null) {
+      try {
+        await _vault.write(key: _tokenKey, value: old);
+        await p.remove(_tokenKey);
+      } catch (e) {
+        debugPrint('vault migrate: $e');
+      }
+    }
+    return old;
+  }
+
+  static Future<void> setRefreshToken(String? t) async {
+    final p = await _prefs();
+    try {
+      if (t == null) {
+        await _vault.delete(key: _tokenKey);
+      } else {
+        await _vault.write(key: _tokenKey, value: t);
+      }
+      await p.remove(_tokenKey);
+    } catch (e) {
+      // Keystore rusak di sebagian kecil perangkat: tetap login daripada
+      // memaksa keluar, tapi jangan pernah menyimpan token baru tanpa enkripsi
+      // kecuali vault benar-benar gagal.
+      debugPrint('vault write: $e');
+      t == null ? await p.remove(_tokenKey) : await p.setString(_tokenKey, t);
+    }
+  }
+
+  // --- keamanan perangkat (tidak ikut sinkron ke akun) ---
+  static Future<bool> appLock() async =>
+      (await _prefs()).getBool('app_lock') ?? false;
+  static Future<void> setAppLock(bool v) async =>
+      (await _prefs()).setBool('app_lock', v);
+
+  /// Sembunyikan dari layar recent apps & blok screenshot (default: aktif).
+  static Future<bool> secureScreen() async =>
+      (await _prefs()).getBool('secure_screen') ?? true;
+  static Future<void> setSecureScreen(bool v) async =>
+      (await _prefs()).setBool('secure_screen', v);
+
+  static Future<String?> syncEmail() async =>
+      (await _prefs()).getString('sb_email');
+  static Future<void> setSyncEmail(String? e) async {
+    final p = await _prefs();
+    e == null ? await p.remove('sb_email') : await p.setString('sb_email', e);
+  }
+
+  /// Pemilik data lokal saat ini (user id Supabase).
+  static Future<String?> ownerId() async =>
+      (await _prefs()).getString('owner_uid');
+  static Future<void> setOwnerId(String? id) async {
+    final p = await _prefs();
+    id == null ? await p.remove('owner_uid') : await p.setString('owner_uid', id);
+  }
+
+  static Future<DateTime?> lastSyncAt() async {
+    final v = (await _prefs()).getInt('last_sync_at');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  static Future<void> setLastSyncAt(DateTime t) async =>
+      (await _prefs()).setInt('last_sync_at', t.millisecondsSinceEpoch);
+
+  static Future<String?> defaultAccount() async =>
+      (await _prefs()).getString('default_account');
+  static Future<void> setDefaultAccount(String? id) async {
+    final p = await _prefs();
+    id == null ? await p.remove('default_account') : await p.setString('default_account', id);
+  }
+
+  static Future<DateTime?> lastPullAccounts() async {
+    final v = (await _prefs()).getInt('last_pull_acc');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  static Future<void> setLastPullAccounts(DateTime t) async =>
+      (await _prefs()).setInt('last_pull_acc', t.millisecondsSinceEpoch);
+
+  /// Server memakai schema.sql lama (belum ada tabel rekening).
+  static Future<bool> serverOutdated() async =>
+      (await _prefs()).getBool('server_outdated') ?? false;
+  static Future<void> setServerOutdated(bool v) async =>
+      (await _prefs()).setBool('server_outdated', v);
+
+  static Future<DateTime?> lastReconcile() async {
+    final v = (await _prefs()).getInt('last_reconcile');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  static Future<void> setLastReconcile(DateTime t) async =>
+      (await _prefs()).setInt('last_reconcile', t.millisecondsSinceEpoch);
+
+  static Future<DateTime?> lastPull() async {
+    final v = (await _prefs()).getString('sb_last_pull');
+    return v == null ? null : DateTime.parse(v);
+  }
+
+  static Future<void> clearLastPull() async {
+    final p = await _prefs();
+    await p.remove('sb_last_pull');
+    await p.remove('last_pull_acc');
+  }
+
+  static Future<void> setLastPull(DateTime t) async =>
+      (await _prefs()).setString('sb_last_pull', t.toUtc().toIso8601String());
+
+  /// Hapus semua data milik user dari perangkat (logout / ganti akun).
+  static Future<void> wipeUserData() async {
+    final p = await _prefs();
+    for (final k in [
+      'name', 'monthlyBudget', 'reminderHour', 'reminderMinute', 'reminderOn',
+      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals',
+      'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
+      'salaryStart', 'salaryLast', 'salaryCuti',
+      'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
+      'last_reconcile', 'last_pull_acc', 'server_outdated', 'default_account',
+      'w_last_tx', 'w_last_tx_at',
+    ]) {
+      await p.remove(k);
+    }
+    try {
+      await _vault.delete(key: _tokenKey);
+    } catch (_) {}
+  }
+}

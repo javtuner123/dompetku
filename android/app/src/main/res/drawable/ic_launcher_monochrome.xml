@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DIBUAT OTOMATIS oleh tool/gen_app_icon.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256.0"
+        android:pivotY="254.5"
+        android:scaleX="0.7935"
+        android:scaleY="0.7935"
+        android:translateX="0.0"
+        android:translateY="1.5">
+        <group android:rotation="11" android:pivotX="270" android:pivotY="182">
+            <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.45" android:pathData="M196,112 H344 A26,26 0 0 1 370,138 V226 A26,26 0 0 1 344,252 H196 A26,26 0 0 1 170,226 V138 A26,26 0 0 1 196,112 Z"/>
+        </group>
+        <group android:rotation="-13" android:pivotX="245" android:pivotY="201">
+            <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75" android:pathData="M166,128 H324 A26,26 0 0 1 350,154 V248 A26,26 0 0 1 324,274 H166 A26,26 0 0 1 140,248 V154 A26,26 0 0 1 166,128 Z"/>
+        </group>
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="1.0" android:fillType="evenOdd" android:pathData="M162,214 H350 A58,58 0 0 1 408,272 V352 A58,58 0 0 1 350,410 H162 A58,58 0 0 1 104,352 V272 A58,58 0 0 1 162,214 Z M336,276 H372 A36,36 0 0 1 408,312 V312 A36,36 0 0 1 372,348 H336 A36,36 0 0 1 300,312 V312 A36,36 0 0 1 336,276 Z"/>
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="1.0" android:pathData="M328,312 A14,14 0 1 0 356,312 A14,14 0 1 0 328,312 Z"/>
+    </group>
+</vector>
