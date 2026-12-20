@@ -16,7 +16,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'dompetku.db'),
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         // WAL: aman dibaca/ditulis dari app & isolate widget bersamaan.
         await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -36,13 +36,22 @@ class LocalDb {
             account_id TEXT
           )''');
         await db.execute(
-            'CREATE INDEX idx_tx_occurred ON transactions(occurred_at)');
+          'CREATE INDEX idx_tx_occurred ON transactions(occurred_at)',
+        );
         await _createAccounts(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) {
-          await db.execute('ALTER TABLE transactions ADD COLUMN account_id TEXT');
+          await db.execute(
+            'ALTER TABLE transactions ADD COLUMN account_id TEXT',
+          );
           await _createAccounts(db);
+        }
+        if (from == 2) {
+          // v1 sudah dibuat dengan kolom auto di atas
+          await db.execute(
+            "ALTER TABLE accounts ADD COLUMN auto TEXT NOT NULL DEFAULT ''",
+          );
         }
       },
     );
@@ -55,6 +64,7 @@ class LocalDb {
           emoji TEXT NOT NULL DEFAULT '',
           opening INTEGER NOT NULL DEFAULT 0,
           sort INTEGER NOT NULL DEFAULT 0,
+          auto TEXT NOT NULL DEFAULT '',
           updated_at INTEGER NOT NULL,
           deleted INTEGER NOT NULL DEFAULT 0,
           synced INTEGER NOT NULL DEFAULT 0
@@ -62,12 +72,18 @@ class LocalDb {
 
   // ---------- Rekening ----------
 
-  Future<void> upsertAccount(Account a) async => (await db)
-      .insert('accounts', a.toDb(), conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<void> upsertAccount(Account a) async => (await db).insert(
+    'accounts',
+    a.toDb(),
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
 
   Future<List<Account>> accounts() async {
-    final rows = await (await db)
-        .query('accounts', where: 'deleted = 0', orderBy: 'sort, name');
+    final rows = await (await db).query(
+      'accounts',
+      where: 'deleted = 0',
+      orderBy: 'sort, name',
+    );
     return rows.map(Account.fromDb).toList();
   }
 
@@ -88,9 +104,15 @@ class LocalDb {
   Future<void> mergeRemoteAccounts(List<Account> remote) async {
     final d = await db;
     for (final r in remote) {
-      final local = await d.query('accounts',
-          columns: ['updated_at'], where: 'id = ?', whereArgs: [r.id]);
-      final localUpdated = local.isEmpty ? -1 : local.first['updated_at'] as int;
+      final local = await d.query(
+        'accounts',
+        columns: ['updated_at'],
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
+      final localUpdated = local.isEmpty
+          ? -1
+          : local.first['updated_at'] as int;
       if (r.updatedAt.millisecondsSinceEpoch > localUpdated) {
         await upsertAccount(r.copyWith(synced: true));
       }
@@ -99,7 +121,11 @@ class LocalDb {
 
   Future<void> removeSyncedAccountsNotIn(Set<String> remoteIds) async {
     final d = await db;
-    final local = await d.query('accounts', columns: ['id'], where: 'synced = 1');
+    final local = await d.query(
+      'accounts',
+      columns: ['id'],
+      where: 'synced = 1',
+    );
     final batch = d.batch();
     for (final r in local) {
       final id = r['id'] as String;
@@ -110,28 +136,38 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
-  Future<void> upsert(Txn t) async => (await db)
-      .insert('transactions', t.toDb(), conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<void> upsert(Txn t) async => (await db).insert(
+    'transactions',
+    t.toDb(),
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
 
   /// Termasuk yang sudah dihapus (soft delete).
-  Future<bool> exists(String id) async => (await (await db).query('transactions',
-          columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1))
-      .isNotEmpty;
+  Future<bool> exists(String id) async => (await (await db).query(
+    'transactions',
+    columns: ['id'],
+    where: 'id = ?',
+    whereArgs: [id],
+    limit: 1,
+  )).isNotEmpty;
 
   Future<void> softDelete(String id) async => (await db).update(
-        'transactions',
-        {
-          'deleted': 1,
-          'synced': 0,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        },
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+    'transactions',
+    {
+      'deleted': 1,
+      'synced': 0,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    },
+    where: 'id = ?',
+    whereArgs: [id],
+  );
 
   Future<List<Txn>> all() async {
-    final rows = await (await db).query('transactions',
-        where: 'deleted = 0', orderBy: 'occurred_at DESC');
+    final rows = await (await db).query(
+      'transactions',
+      where: 'deleted = 0',
+      orderBy: 'occurred_at DESC',
+    );
     return rows.map(Txn.fromDb).toList();
   }
 
@@ -146,8 +182,7 @@ class LocalDb {
   }
 
   Future<List<Txn>> unsynced() async {
-    final rows =
-        await (await db).query('transactions', where: 'synced = 0');
+    final rows = await (await db).query('transactions', where: 'synced = 0');
     return rows.map(Txn.fromDb).toList();
   }
 
@@ -155,8 +190,11 @@ class LocalDb {
   /// di server. Baris yang belum terkirim (synced = 0) tidak disentuh.
   Future<int> removeSyncedNotIn(Set<String> remoteIds) async {
     final d = await db;
-    final local = await d.query('transactions',
-        columns: ['id'], where: 'synced = 1');
+    final local = await d.query(
+      'transactions',
+      columns: ['id'],
+      where: 'synced = 1',
+    );
     final gone = local
         .map((r) => r['id'] as String)
         .where((id) => !remoteIds.contains(id))
@@ -178,8 +216,9 @@ class LocalDb {
 
   Future<int> pendingCount() async {
     final r = await (await db).rawQuery(
-        'SELECT (SELECT COUNT(*) FROM transactions WHERE synced = 0) + '
-        '(SELECT COUNT(*) FROM accounts WHERE synced = 0) AS n');
+      'SELECT (SELECT COUNT(*) FROM transactions WHERE synced = 0) + '
+      '(SELECT COUNT(*) FROM accounts WHERE synced = 0) AS n',
+    );
     return (r.first['n'] as int?) ?? 0;
   }
 
@@ -193,8 +232,12 @@ class LocalDb {
     final d = await db;
     final batch = d.batch();
     for (final id in ids) {
-      batch.update('transactions', {'synced': 1},
-          where: 'id = ?', whereArgs: [id]);
+      batch.update(
+        'transactions',
+        {'synced': 1},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     }
     await batch.commit(noResult: true);
   }
@@ -204,10 +247,15 @@ class LocalDb {
     final d = await db;
     var changed = 0;
     for (final r in remote) {
-      final local = await d.query('transactions',
-          columns: ['updated_at'], where: 'id = ?', whereArgs: [r.id]);
-      final localUpdated =
-          local.isEmpty ? -1 : local.first['updated_at'] as int;
+      final local = await d.query(
+        'transactions',
+        columns: ['updated_at'],
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
+      final localUpdated = local.isEmpty
+          ? -1
+          : local.first['updated_at'] as int;
       if (r.updatedAt.millisecondsSinceEpoch > localUpdated) {
         await upsert(r.copyWith(synced: true));
         changed++;

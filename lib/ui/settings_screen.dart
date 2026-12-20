@@ -1,4 +1,5 @@
 import 'update_card.dart';
+import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'salary_settings.dart';
 import 'package:flutter/services.dart';
@@ -89,6 +90,10 @@ class SettingsScreen extends StatelessWidget {
                 _row(Icons.account_balance_rounded, 'Rekening & kantong', '${st.accounts.length} rekening',
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const AccountsScreen()))),
+                _row(Icons.event_repeat_rounded, 'Cicilan & kewajiban',
+                    s.obligations.isEmpty ? 'Belum ada' : '${s.obligations.length} kewajiban',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ObligationsScreen()))),
                 _row(Icons.person_rounded, 'Nama panggilan', s.name.isEmpty ? 'Belum diisi' : s.name,
                     () async {
                   final v = await _textDialog(context, 'Nama panggilan', s.name);

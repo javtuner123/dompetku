@@ -81,23 +81,49 @@
         </LinearLayout>
 
         <!-- Ketik bebas: "Isi bensin 500rb" -->
-        <EditText
-            android:id="@+id/q_text"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+        <EditText
+            android:id="@+id/q_text"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
             android:background="@drawable/quick_field_bg"
-            android:hint="Contoh: Isi bensin 500rb"
+            android:hint="Ketik atau ketuk mic"
             android:imeOptions="actionDone"
             android:importantForAutofill="no"
             android:inputType="textCapSentences"
-            android:maxLength="80"
+            android:maxLength="200"
             android:paddingStart="18dp"
             android:paddingEnd="18dp"
             android:singleLine="true"
             android:textColor="#F5F5F7"
             android:textColorHint="#55556A"
             android:textSize="17sp" />
+        <ImageView
+            android:id="@+id/q_mic"
+            android:layout_width="56dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_mic_bg"
+            android:contentDescription="Catat dengan suara"
+            android:padding="15dp"
+            android:src="@drawable/ic_mic" />
+        </LinearLayout>
+
+        <!-- Beberapa transaksi sekaligus (mis. dari suara) -->
+        <TextView
+            android:id="@+id/q_multi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:lineSpacingExtra="4dp"
+            android:textColor="#F5F5F7"
+            android:textSize="15sp"
+            android:visibility="gone" />
 
         <!-- Pratinjau hasil baca -->
         <LinearLayout

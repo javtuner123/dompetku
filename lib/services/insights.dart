@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../core/format.dart';
 import '../data/models.dart';
+import '../data/obligations.dart';
 import '../data/settings_store.dart';
 
 enum Tone { good, info, warn, bad }
@@ -50,7 +51,27 @@ class Insights {
   final List<Txn> all;
   final AppSettings s;
   final DateTime now;
-  Insights(this.all, this.s, {DateTime? now}) : now = now ?? DateTime.now();
+  final ObligationSummary? _obl;
+  Insights(this.all, this.s, {DateTime? now, ObligationSummary? obligations})
+    : now = now ?? DateTime.now(),
+      _obl = obligations;
+
+  /// Cicilan & kewajiban (dihitung sendiri bila tidak diberikan, mis. di widget).
+  late final ObligationSummary obligations =
+      _obl ??
+      ObligationSummary.of(s.obligations, all.map((t) => t.id), today: now);
+
+  /// ID pembayaran cicilan bulan ini: dipisahkan dari belanja harian.
+  late final Set<String> _oblIds = obligations.monthPaymentIds(now);
+  int _oblSum(Iterable<Txn> t) => t
+      .where((e) => e.type == TxType.expense && _oblIds.contains(e.id))
+      .fold(0, (a, e) => a + e.amount);
+  late final int _oblPaidMonth = _oblSum(monthTx);
+  late final int _oblPaidToday =
+      _oblSum(monthTx.where((t) => sameDay(t.occurredAt, now)));
+
+  /// Belanja hari ini di luar cicilan (untuk progres batas aman).
+  late final int todayFlexible = todayExpense - _oblPaidToday;
 
   late final DateTime month = monthStart(now);
   late final List<Txn> monthTx = inMonth(month);
@@ -80,14 +101,22 @@ class Insights {
 
   /// Uang yang masih boleh dipakai bulan ini.
   late final int spendable = () {
-    if (s.monthlyBudget <= 0) return balance;
     final budgetLeft = s.monthlyBudget - monthExpense;
-    return monthIncome > 0 ? min(budgetLeft, balance) : budgetLeft;
+    final left = s.monthlyBudget <= 0
+        ? balance
+        : (monthIncome > 0 ? min(budgetLeft, balance) : budgetLeft);
+    // Cicilan bulan ini yang belum dibayar sudah "dipesan".
+    return left - obligations.monthUnpaid;
   }();
 
   /// Batas aman per hari, dihitung dari awal hari ini.
   late final int safeDaily = () {
-    final spentBeforeToday = monthExpense - todayExpense;
+    // Cicilan bulan ini disisihkan di muka (dibayar atau belum), jadi
+    // pembayarannya tidak membuat batas harian naik-turun.
+    final spentBeforeToday = monthExpense -
+        todayExpense -
+        (_oblPaidMonth - _oblPaidToday) +
+        obligations.monthTotal;
     final cap = s.monthlyBudget <= 0
         ? monthIncome
         : (monthIncome > 0 ? min(s.monthlyBudget, monthIncome) : s.monthlyBudget);
@@ -96,7 +125,7 @@ class Insights {
   }();
 
   late final double todayProgress =
-      safeDaily == 0 ? (todayExpense > 0 ? 1 : 0) : todayExpense / safeDaily;
+      safeDaily == 0 ? (todayFlexible > 0 ? 1 : 0) : todayFlexible / safeDaily;
 
   late final double avgDailyExpense =
       monthExpense / max(1, dayIndex);
@@ -232,10 +261,25 @@ class Insights {
           Tone.info));
     }
 
+    // 0. Cicilan jatuh tempo
+    final att = obligations.attention;
+    if (att.isNotEmpty) {
+      final late = att.where((x) => x.state == DueState.overdue).length;
+      out.add(Advice(
+          'calendar',
+          late > 0
+              ? '$late cicilan terlambat'
+              : att.length == 1
+              ? '${att.first.o.name} jatuh tempo ${att.first.daysLeft == 0 ? 'hari ini' : '${att.first.daysLeft} hari lagi'}'
+              : '${att.length} cicilan segera jatuh tempo',
+          'Siapkan ${rp(att.fold(0, (a, x) => a + x.o.amount))}. Tandai sudah dibayar di menu Cicilan & kewajiban.',
+          late > 0 ? Tone.bad : Tone.warn));
+    }
+
     // 1. Batas aman per hari
     if (spendable > 0) {
       out.add(Advice('target', 'Batas aman: ${rpShort(safeDaily)}/hari',
-          'Sisa ${rp(spendable)} untuk $daysLeft hari ke depan. Selama pengeluaran harian di bawah angka ini, bulan ini aman.',
+          'Sisa ${rp(spendable)} untuk $daysLeft hari ke depan${obligations.monthUnpaid > 0 ? ' (sudah dikurangi cicilan ${rp(obligations.monthUnpaid)})' : ''}. Selama pengeluaran harian di bawah angka ini, bulan ini aman.',
           Tone.good));
     } else if (monthIncome > 0 || s.monthlyBudget > 0) {
       out.add(Advice('alert', 'Sudah lewat batas',

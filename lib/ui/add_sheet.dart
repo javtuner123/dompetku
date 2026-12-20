@@ -1,4 +1,5 @@
 import 'accounts.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -7,24 +8,27 @@ import '../core/format.dart';
 import '../core/icons.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../services/voice_service.dart';
 import '../services/quick_parser.dart';
 import '../state/app_state.dart';
 
 /// Tambah transaksi baru (tombol +).
-Future<void> showAddSheet(BuildContext context, {TxType type = TxType.expense}) =>
-    _show(context, AddSheet(initialType: type));
+Future<void> showAddSheet(
+  BuildContext context, {
+  TxType type = TxType.expense,
+}) => _show(context, AddSheet(initialType: type));
 
 /// Ubah / hapus transaksi yang sudah ada (ketuk transaksi di daftar).
 Future<void> showEditSheet(BuildContext context, Txn t) =>
     _show(context, AddSheet(initialType: t.type, editing: t));
 
 Future<void> _show(BuildContext context, Widget sheet) => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => sheet,
-    );
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  barrierColor: Colors.black.withValues(alpha: 0.6),
+  builder: (_) => sheet,
+);
 
 class AddSheet extends StatefulWidget {
   final TxType initialType;
@@ -36,9 +40,14 @@ class AddSheet extends StatefulWidget {
 
 class _AddSheetState extends State<AddSheet> {
   late TxType type = widget.initialType;
-  late String digits = widget.editing == null ? '' : '${widget.editing!.amount}';
-  late String category = widget.editing?.category ??
-      (type == TxType.expense ? expenseCategories.first.key : incomeCategories.first.key);
+  late String digits = widget.editing == null
+      ? ''
+      : '${widget.editing!.amount}';
+  late String category =
+      widget.editing?.category ??
+      (type == TxType.expense
+          ? expenseCategories.first.key
+          : incomeCategories.first.key);
   late final note = TextEditingController(text: widget.editing?.note ?? '');
 
   late DateTime date = widget.editing?.occurredAt ?? DateTime.now();
@@ -54,6 +63,8 @@ class _AddSheetState extends State<AddSheet> {
   late TxType _tabType = widget.initialType; // tab yang dipilih user
   bool _catManual = false; // user memilih kategori sendiri -> jangan ditimpa
   bool _typeManual = false; // user memilih jenis sendiri -> jangan ditimpa
+  /// >1 transaksi dalam satu kalimat (mis. dari suara).
+  List<QuickParse> _multi = const [];
 
   @override
   void initState() {
@@ -70,12 +81,19 @@ class _AddSheetState extends State<AddSheet> {
   }
 
   void _onQuick(String v) {
-    if (v.trim().isEmpty) return;
+    if (v.trim().isEmpty) {
+      if (_multi.isNotEmpty) setState(() => _multi = const []);
+      return;
+    }
     final st = context.read<AppState>();
-    final r = QuickParser.parse(v,
-        defaultType: _tabType,
-        accounts: [for (final a in st.accounts) (a.id, a.name)]);
+    final many = QuickParser.parseMany(
+      v,
+      defaultType: _tabType,
+      accounts: [for (final a in st.accounts) (a.id, a.name)],
+    );
+    final r = many.first;
     setState(() {
+      _multi = many.length > 1 ? many : const [];
       if (!_accManual) accountId = r.accountId ?? st.activeDefaultAccountId;
       digits = r.amount == null ? '' : '${r.amount}';
       if (!_typeManual && type != r.type) {
@@ -110,22 +128,29 @@ class _AddSheetState extends State<AddSheet> {
     if (isEdit || quick.text.trim().isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Row(children: [
-        Expanded(
-          child: IconLabel(
-            _typeManual ? Icons.pan_tool_alt_rounded : Icons.auto_awesome_rounded,
-            _typeManual
-                ? 'Jenis dipilih manual'
-                : 'Jenis ditebak otomatis · ketuk di atas untuk ganti',
-            style: T.label(12, color: C.muted),
+      child: Row(
+        children: [
+          Expanded(
+            child: IconLabel(
+              _typeManual
+                  ? Icons.pan_tool_alt_rounded
+                  : Icons.auto_awesome_rounded,
+              _typeManual
+                  ? 'Jenis dipilih manual'
+                  : 'Jenis ditebak otomatis · ketuk di atas untuk ganti',
+              style: T.label(12, color: C.muted),
+            ),
           ),
-        ),
-        if (_typeManual)
-          GestureDetector(
-            onTap: _backToAuto,
-            child: Text('Kembali ke otomatis', style: T.label(12, color: accent)),
-          ),
-      ]),
+          if (_typeManual)
+            GestureDetector(
+              onTap: _backToAuto,
+              child: Text(
+                'Kembali ke otomatis',
+                style: T.label(12, color: accent),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -149,7 +174,112 @@ class _AddSheetState extends State<AddSheet> {
     });
   }
 
+  Future<void> _listen() async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final t = await VoiceService.listen();
+      if (t == null || !mounted) return;
+      quick.text = t;
+      quick.selection = TextSelection.collapsed(offset: t.length);
+      _onQuick(t);
+    } on VoiceUnavailable {
+      m.showSnackBar(
+        const SnackBar(
+          content: Text('Input suara tidak tersedia di HP ini. Silakan ketik.'),
+        ),
+      );
+    } catch (_) {
+      m.showSnackBar(
+        const SnackBar(content: Text('Suara gagal dibaca. Coba lagi.')),
+      );
+    }
+  }
+
+  bool get _multiReady =>
+      _multi.isNotEmpty && _multi.every((p) => (p.amount ?? 0) > 0);
+
+  Future<void> _saveMulti() async {
+    if (!_multiReady || _saving) return;
+    _saving = true;
+    HapticFeedback.mediumImpact();
+    final st = context.read<AppState>();
+    final now = DateTime.now();
+    final at = sameDay(date, now)
+        ? now
+        : DateTime(date.year, date.month, date.day, 12);
+    for (final p in _multi) {
+      await st.add(
+        type: p.type,
+        amount: p.amount!,
+        category: p.category,
+        note: p.note,
+        at: at,
+        accountId: p.accountId ?? accountId,
+      );
+    }
+    if (mounted) {
+      final m = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      m.showSnackBar(
+        SnackBar(content: Text('${_multi.length} transaksi tersimpan')),
+      );
+    }
+  }
+
+  Widget _multiList() => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: C.surface2,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${_multi.length} transaksi terbaca',
+          style: T.label(12.5, color: C.muted),
+        ),
+        const SizedBox(height: 8),
+        for (final p in _multi)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                Icon(
+                  categoryOf(p.category).icon,
+                  size: 18,
+                  color: categoryOf(p.category).color,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    p.note.isEmpty ? categoryOf(p.category).name : p.note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.body(14.5),
+                  ),
+                ),
+                Text(
+                  '${p.type == TxType.income ? '+' : '−'}${rp(p.amount ?? 0)}',
+                  style: T.label(
+                    14,
+                    color: p.type == TxType.income ? C.mint : C.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          'Mau ubah satu per satu? Simpan, lalu ketuk transaksinya di Riwayat.',
+          style: T.label(11.5, color: C.faint),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _save() async {
+    if (_multi.isNotEmpty) return _saveMulti();
     if (amount <= 0 || _saving) return;
     _saving = true;
     HapticFeedback.mediumImpact();
@@ -159,30 +289,40 @@ class _AddSheetState extends State<AddSheet> {
     if (isEdit && sameDay(date, widget.editing!.occurredAt)) {
       at = widget.editing!.occurredAt; // jam asli dipertahankan
     } else {
-      at = sameDay(date, now) ? now : DateTime(date.year, date.month, date.day, 12);
+      at = sameDay(date, now)
+          ? now
+          : DateTime(date.year, date.month, date.day, 12);
     }
     if (isEdit) {
-      await st.edit(widget.editing!,
-          type: type,
-          amount: amount,
-          category: category,
-          note: note.text.trim(),
-          at: at,
-          accountId: accountId);
+      await st.edit(
+        widget.editing!,
+        type: type,
+        amount: amount,
+        category: category,
+        note: note.text.trim(),
+        at: at,
+        accountId: accountId,
+      );
     } else {
       await st.add(
-          type: type,
-          amount: amount,
-          category: category,
-          note: note.text.trim(),
-          at: at,
-          accountId: accountId);
+        type: type,
+        amount: amount,
+        category: category,
+        note: note.text.trim(),
+        at: at,
+        accountId: accountId,
+      );
     }
     if (mounted) {
       final m = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      m.showSnackBar(SnackBar(
-          content: Text(isEdit ? 'Perubahan disimpan' : '${rp(amount)} tersimpan')));
+      m.showSnackBar(
+        SnackBar(
+          content: Text(
+            isEdit ? 'Perubahan disimpan' : '${rp(amount)} tersimpan',
+          ),
+        ),
+      );
     }
   }
 
@@ -196,13 +336,21 @@ class _AddSheetState extends State<AddSheet> {
         backgroundColor: C.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         title: Text('Hapus transaksi?', style: T.display(20)),
-        content: IconLabel(t.cat.icon, '${t.cat.name} · ${rp(t.amount)}',
-            style: T.body(15, color: C.muted)),
+        content: IconLabel(
+          t.cat.icon,
+          '${t.cat.name} · ${rp(t.amount)}',
+          style: T.body(15, color: C.muted),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Batal'),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: C.coral, foregroundColor: Colors.black),
+              backgroundColor: C.coral,
+              foregroundColor: Colors.black,
+            ),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
           ),
@@ -213,11 +361,16 @@ class _AddSheetState extends State<AddSheet> {
     await st.remove(t);
     if (!mounted) return;
     Navigator.pop(context);
-    m.showSnackBar(SnackBar(
-      content: const Text('Transaksi dihapus'),
-      action: SnackBarAction(
-          label: 'Urungkan', textColor: C.lime, onPressed: () => st.restore(t)),
-    ));
+    m.showSnackBar(
+      SnackBar(
+        content: const Text('Transaksi dihapus'),
+        action: SnackBarAction(
+          label: 'Urungkan',
+          textColor: C.lime,
+          onPressed: () => st.restore(t),
+        ),
+      ),
+    );
   }
 
   @override
@@ -233,188 +386,265 @@ class _AddSheetState extends State<AddSheet> {
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: SafeArea(
           top: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
                 width: 44,
                 height: 5,
                 decoration: BoxDecoration(
-                    color: C.faint, borderRadius: BorderRadius.circular(9))),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(child: _typeToggle()),
-              if (isEdit) ...[
-                const SizedBox(width: 10),
-                IconButton.filled(
-                  style: IconButton.styleFrom(
-                      backgroundColor: C.coral.withValues(alpha: 0.15),
-                      foregroundColor: C.coral),
-                  tooltip: 'Hapus',
-                  onPressed: _delete,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ],
-            ]),
-            _typeHint(),
-            const SizedBox(height: 18),
-            if (isEdit)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('Ubah transaksi', style: T.label(12.5)),
-              ),
-            if (!isEdit) ...[
-              TextField(
-                controller: quick,
-                focusNode: quickFocus,
-                style: T.body(16),
-                maxLength: 80,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.done,
-                onChanged: _onQuick,
-                onSubmitted: (_) => amount > 0 ? _save() : null,
-                decoration: InputDecoration(
-                  counterText: '',
-                  prefixIcon: Icon(Icons.auto_awesome_rounded, color: accent, size: 20),
-                  hintText: 'Ketik cepat: "Isi bensin 500rb"',
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  color: C.faint,
+                  borderRadius: BorderRadius.circular(9),
                 ),
               ),
-              const SizedBox(height: 10),
-            ],
-            // Nominal: angka langsung, tanpa animasi.
-            SizedBox(
-              height: 64,
-              child: FittedBox(
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: 'Rp ', style: T.display(26, color: C.muted)),
-                  TextSpan(
-                      text: amount == 0 ? '0' : rp(amount).replaceFirst('Rp ', ''),
-                      style: T.display(54, color: amount == 0 ? C.faint : accent)),
-                ])),
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: cats.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final c = cats[i];
-                  final sel = c.key == category;
-                  return GestureDetector(
-                    onTap: () => setState(() {
-                      category = c.key;
-                      _catManual = true;
-                    }),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: sel ? c.color : C.surface2,
-                        borderRadius: BorderRadius.circular(99),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: _typeToggle()),
+                  if (isEdit) ...[
+                    const SizedBox(width: 10),
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: C.coral.withValues(alpha: 0.15),
+                        foregroundColor: C.coral,
                       ),
-                      child: IconLabel(c.icon, c.name,
-                          style: T.label(13, color: sel ? Colors.black : C.text)),
+                      tooltip: 'Hapus',
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline_rounded),
                     ),
-                  );
-                },
+                  ],
+                ],
               ),
-            ),
-            const SizedBox(height: 10),
-            AccountPicker(
-              selected: accountId,
-              onChanged: (id) => setState(() {
-                accountId = id;
-                _accManual = true;
-              }),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: note,
-                  style: T.body(15),
-                  maxLength: 60,
-                  decoration: const InputDecoration(
-                      counterText: '',
-                      hintText: 'Catatan (opsional)',
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 18, vertical: 13)),
+              _typeHint(),
+              const SizedBox(height: 18),
+              if (isEdit)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('Ubah transaksi', style: T.label(12.5)),
                 ),
+              if (!isEdit) ...[
+                TextField(
+                  controller: quick,
+                  focusNode: quickFocus,
+                  style: T.body(16),
+                  maxLength: 200,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.done,
+                  onChanged: _onQuick,
+                  onSubmitted: (_) =>
+                      (amount > 0 || _multiReady) ? _save() : null,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    prefixIcon: Icon(
+                      Icons.auto_awesome_rounded,
+                      color: accent,
+                      size: 20,
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: 'Catat dengan suara',
+                      onPressed: _listen,
+                      icon: Icon(Icons.mic_rounded, color: accent),
+                    ),
+                    hintText: 'Ketik atau ucapkan: "kopi 25rb"',
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_multi.isNotEmpty) ...[
+                _multiList(),
+                const SizedBox(height: 10),
+              ] else ...[
+                // Nominal: angka langsung, tanpa animasi.
+                SizedBox(
+                  height: 64,
+                  child: FittedBox(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'Rp ',
+                            style: T.display(26, color: C.muted),
+                          ),
+                          TextSpan(
+                            text: amount == 0
+                                ? '0'
+                                : rp(amount).replaceFirst('Rp ', ''),
+                            style: T.display(
+                              54,
+                              color: amount == 0 ? C.faint : accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: cats.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final c = cats[i];
+                      final sel = c.key == category;
+                      return GestureDetector(
+                        onTap: () => setState(() {
+                          category = c.key;
+                          _catManual = true;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: sel ? c.color : C.surface2,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: IconLabel(
+                            c.icon,
+                            c.name,
+                            style: T.label(
+                              13,
+                              color: sel ? Colors.black : C.text,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              AccountPicker(
+                selected: accountId,
+                onChanged: (id) => setState(() {
+                  accountId = id;
+                  _accManual = true;
+                }),
               ),
-              const SizedBox(width: 8),
-              Material(
-                color: C.surface2,
-                borderRadius: BorderRadius.circular(18),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: _pickDate,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                    child: IconLabel(
-                        Icons.calendar_today_rounded,
-                        sameDay(date, DateTime.now())
-                            ? 'Hari ini'
-                            : '${date.day}/${date.month}',
-                        style: T.label(13, color: C.text)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: note,
+                      style: T.body(15),
+                      maxLength: 60,
+                      decoration: const InputDecoration(
+                        counterText: '',
+                        hintText: 'Catatan (opsional)',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: C.surface2,
+                    borderRadius: BorderRadius.circular(18),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: _pickDate,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 13,
+                        ),
+                        child: IconLabel(
+                          Icons.calendar_today_rounded,
+                          sameDay(date, DateTime.now())
+                              ? 'Hari ini'
+                              : '${date.day}/${date.month}',
+                          style: T.label(13, color: C.text),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Saat mengetik cepat, numpad disembunyikan (keyboard HP dipakai).
+              if (!quickFocus.hasFocus && _multi.isEmpty) ...[
+                _numpad(),
+                const SizedBox(height: 14),
+              ],
+              SizedBox(
+                width: double.infinity,
+                height: 60,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.black,
+                    disabledBackgroundColor: C.surface2,
+                    disabledForegroundColor: C.faint,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                  ),
+                  onPressed: (amount > 0 || _multiReady) ? _save : null,
+                  child: Text(
+                    isEdit
+                        ? 'Simpan perubahan'
+                        : (_multi.isNotEmpty
+                              ? 'Simpan ${_multi.length} transaksi'
+                              : 'Simpan'),
+                    style: T.display(
+                      18,
+                      color: (amount > 0 || _multiReady)
+                          ? Colors.black
+                          : C.faint,
+                    ),
                   ),
                 ),
               ),
-            ]),
-            const SizedBox(height: 14),
-            // Saat mengetik cepat, numpad disembunyikan (keyboard HP dipakai).
-            if (!quickFocus.hasFocus) ...[
-              _numpad(),
-              const SizedBox(height: 14),
             ],
-            SizedBox(
-              width: double.infinity,
-              height: 60,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: Colors.black,
-                  disabledBackgroundColor: C.surface2,
-                  disabledForegroundColor: C.faint,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                ),
-                onPressed: amount > 0 ? _save : null,
-                child: Text(isEdit ? 'Simpan perubahan' : 'Simpan',
-                    style: T.display(18, color: amount > 0 ? Colors.black : C.faint)),
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );
   }
 
   Widget _typeToggle() => Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-            color: C.surface2, borderRadius: BorderRadius.circular(99)),
-        child: Row(children: [
-          for (final t in TxType.values)
-            Expanded(
-              child: GestureDetector(
-                onTap: () => _pickType(t),
-                child: Container(
-                  height: 42,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: type == t
-                        ? (t == TxType.expense ? C.lime : C.mint)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(99),
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: C.surface2,
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Row(
+      children: [
+        for (final t in TxType.values)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _pickType(t),
+              child: Container(
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: type == t
+                      ? (t == TxType.expense ? C.lime : C.mint)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  t == TxType.expense ? 'Pengeluaran' : 'Pemasukan',
+                  style: T.label(
+                    13.5,
+                    color: type == t ? Colors.black : C.muted,
                   ),
-                  child: Text(t == TxType.expense ? 'Pengeluaran' : 'Pemasukan',
-                      style: T.label(13.5, color: type == t ? Colors.black : C.muted)),
                 ),
               ),
             ),
-        ]),
-      );
+          ),
+      ],
+    ),
+  );
 
   Widget _numpad() {
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', '⌫'];
@@ -435,7 +665,8 @@ class _AddSheetState extends State<AddSheet> {
               onTap: () => _press(k),
               onLongPress: k == '⌫' ? () => setState(() => digits = '') : null,
               child: Center(
-                  child: Text(k, style: T.display(22, weight: FontWeight.w500))),
+                child: Text(k, style: T.display(22, weight: FontWeight.w500)),
+              ),
             ),
           ),
       ],
@@ -450,8 +681,12 @@ class _AddSheetState extends State<AddSheet> {
       lastDate: DateTime.now(),
       builder: (c, child) => Theme(
         data: Theme.of(c).copyWith(
-            colorScheme: const ColorScheme.dark(
-                primary: C.lime, onPrimary: Colors.black, surface: C.surface)),
+          colorScheme: const ColorScheme.dark(
+            primary: C.lime,
+            onPrimary: Colors.black,
+            surface: C.surface,
+          ),
+        ),
         child: child!,
       ),
     );

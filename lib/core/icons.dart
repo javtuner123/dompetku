@@ -45,6 +45,17 @@ class AppIcons {
     'hajj': Icons.mosque_rounded,
     'baby': Icons.child_friendly_rounded,
     'target': Icons.flag_rounded,
+    // Kewajiban
+    'obl_cicilan': Icons.shopping_cart_checkout_rounded,
+    'obl_kendaraan': Icons.directions_car_rounded,
+    'obl_rumah': Icons.home_work_rounded,
+    'obl_pinjaman': Icons.request_quote_rounded,
+    'obl_kartu': Icons.credit_card_rounded,
+    'obl_paylater': Icons.schedule_send_rounded,
+    'obl_sewa': Icons.key_rounded,
+    'obl_asuransi': Icons.health_and_safety_rounded,
+    'obl_langganan': Icons.autorenew_rounded,
+    'obl_lainnya': Icons.event_repeat_rounded,
     // Saran & status
     'wave': Icons.waving_hand_rounded,
     'alert': Icons.warning_amber_rounded,

@@ -1,5 +1,6 @@
 import 'update_card.dart';
 import 'goals_ui.dart';
+import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -160,6 +161,12 @@ class HomeScreen extends StatelessWidget {
               onAction: () => Navigator.of(context)
                   .push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
           const AccountsCard(),
+
+          SectionTitle('Cicilan & kewajiban',
+              action: st.settings.obligations.isEmpty ? null : 'Semua →',
+              onAction: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ObligationsScreen()))),
+          const ObligationsCard(),
 
           SectionTitle('Target',
               action: st.settings.goals.isEmpty ? null : 'Semua →',

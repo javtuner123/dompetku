@@ -1,10 +1,12 @@
 package com.dompetku.dompetku
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import androidx.core.content.FileProvider
 import java.io.File
 import android.view.WindowManager
@@ -14,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel
 
 // FlutterFragmentActivity diperlukan untuk dialog sidik jari (local_auth).
 class MainActivity : FlutterFragmentActivity() {
+    private var voiceResult: MethodChannel.Result? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         // Pasang FLAG_SECURE sebelum frame pertama, supaya isi aplikasi tidak
         // sempat terekam di recent apps / screenshot. Default: aktif.
@@ -53,6 +56,40 @@ class MainActivity : FlutterFragmentActivity() {
         return "ok"
     }
 
+    /** Pengenal suara bawaan Android; hasil teks (null bila batal). */
+    private fun listen(result: MethodChannel.Result) {
+        voiceResult?.success(null)
+        voiceResult = result
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_VOICE)
+        } catch (_: ActivityNotFoundException) {
+            voiceResult = null
+            result.error("unavailable", "Input suara tidak tersedia", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VOICE) return
+        val text = if (resultCode == RESULT_OK)
+            data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        else null
+        voiceResult?.success(text)
+        voiceResult = null
+    }
+
+    companion object {
+        private const val REQ_VOICE = 4712
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dompetku/native")
@@ -72,6 +109,7 @@ class MainActivity : FlutterFragmentActivity() {
                             "updateDir" to File(cacheDir, "updates").apply { mkdirs() }.absolutePath,
                         ))
                     }
+                    "listen" -> listen(result)
                     "installApk" -> result.success(installApk(call.arguments as? String))
                     "setSecure" -> {
                         applySecure(call.arguments as? Boolean ?: true)

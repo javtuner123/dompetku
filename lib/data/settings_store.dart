@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'goals.dart';
+import 'obligations.dart';
 
 class AppSettings {
   final String name;
@@ -15,6 +16,7 @@ class AppSettings {
   final int emergencyFund; // dana darurat yang sudah terkumpul
   final bool widgetPrivacy; // sembunyikan nominal di shortcut home screen
   final List<Goal> goals; // target tabungan
+  final List<Obligation> obligations; // cicilan & kewajiban
 
   // ---- Gaji otomatis ----
   final bool salaryAuto;
@@ -40,6 +42,7 @@ class AppSettings {
     this.emergencyFund = 0,
     this.widgetPrivacy = false,
     this.goals = const [],
+    this.obligations = const [],
     this.salaryAuto = false,
     this.salaryAmount = 0,
     this.salaryDay = 25,
@@ -59,6 +62,7 @@ class AppSettings {
     int? emergencyFund,
     bool? widgetPrivacy,
     List<Goal>? goals,
+    List<Obligation>? obligations,
     bool? salaryAuto,
     int? salaryAmount,
     int? salaryDay,
@@ -77,6 +81,7 @@ class AppSettings {
         emergencyFund: emergencyFund ?? this.emergencyFund,
         widgetPrivacy: widgetPrivacy ?? this.widgetPrivacy,
         goals: goals ?? this.goals,
+        obligations: obligations ?? this.obligations,
         salaryAuto: salaryAuto ?? this.salaryAuto,
         salaryAmount: salaryAmount ?? this.salaryAmount,
         salaryDay: salaryDay ?? this.salaryDay,
@@ -110,6 +115,7 @@ class AppSettings {
         'emergency_fund': emergencyFund,
         'widget_privacy': widgetPrivacy,
         'goals': [for (final g in goals) g.toJson()],
+        'obligations': [for (final o in obligations) o.toJson()],
         ..._salaryMap.map((k, v) => MapEntry(k, v ?? '')),
       };
 
@@ -126,6 +132,9 @@ class AppSettings {
       emergencyFund: i('emergency_fund', base.emergencyFund).clamp(0, 1000000000000),
       widgetPrivacy: b('widget_privacy', base.widgetPrivacy),
       goals: m.containsKey('goals') ? Goal.listFromJson(m['goals']) : base.goals,
+      obligations: m.containsKey('obligations')
+          ? Obligation.listFromJson(m['obligations'])
+          : base.obligations,
       salaryAuto: b('salary_auto', base.salaryAuto),
       salaryAmount: i('salary_amount', base.salaryAmount).clamp(0, 1000000000000),
       salaryDay: i('salary_day', base.salaryDay).clamp(1, 31),
@@ -162,6 +171,7 @@ class SettingsStore {
       emergencyFund: p.getInt('emergencyFund') ?? 0,
       widgetPrivacy: p.getBool('widgetPrivacy') ?? false,
       goals: _goals(p.getString('goals')),
+      obligations: _obligations(p.getString('obligations')),
       salaryAuto: p.getBool('salaryAuto') ?? false,
       salaryAmount: p.getInt('salaryAmount') ?? 0,
       salaryDay: p.getInt('salaryDay') ?? 25,
@@ -171,6 +181,15 @@ class SettingsStore {
       salaryLast: p.getString('salaryLast') ?? '',
       salaryCuti: p.getBool('salaryCuti') ?? false,
     );
+  }
+
+  static List<Obligation> _obligations(String? raw) {
+    if (raw == null) return const [];
+    try {
+      return Obligation.listFromJson(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
   }
 
   static List<Goal> _goals(String? raw) {
@@ -192,6 +211,8 @@ class SettingsStore {
     await p.setInt('emergencyFund', s.emergencyFund);
     await p.setBool('widgetPrivacy', s.widgetPrivacy);
     await p.setString('goals', jsonEncode([for (final g in s.goals) g.toJson()]));
+    await p.setString(
+        'obligations', jsonEncode([for (final o in s.obligations) o.toJson()]));
     await p.setBool('salaryAuto', s.salaryAuto);
     await p.setInt('salaryAmount', s.salaryAmount);
     await p.setInt('salaryDay', s.salaryDay);
@@ -345,7 +366,7 @@ class SettingsStore {
     final p = await _prefs();
     for (final k in [
       'name', 'monthlyBudget', 'reminderHour', 'reminderMinute', 'reminderOn',
-      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals',
+      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified',
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',

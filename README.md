@@ -119,6 +119,17 @@ Isi shortcut:
 - **Libur nasional otomatis**: untuk aturan "Libur Sabtu & Minggu" / "Libur Minggu saja", gajian yang jatuh di tanggal merah mundur ke hari kerja sebelumnya. Data diambil dari kalender libur Indonesia publik Google (seminggu sekali, saat ada internet) dan disimpan di HP; cadangan bawaan ada di `lib/data/holidays_fallback.dart` (perbarui setahun sekali dengan `python tool/gen_holidays.py`). Tidak ada data pengguna yang dikirim.
 - **Cuti bersama** opsional: sakelar "Kantor ikut cuti bersama".
 
+## Cicilan & kewajiban
+
+Beranda → **Cicilan & kewajiban** (atau Pengaturan → Cicilan & kewajiban). Untuk kredit barang/kendaraan, KPR, pinjaman, kartu kredit, paylater, sewa/kos, asuransi, dan langganan.
+
+- **Isi sekali**: nominal per bulan, tanggal jatuh tempo, lama cicilan (bulan) dan sudah dibayar berapa kali, atau pilih "Rutin tanpa akhir" untuk sewa/langganan. Langsung terlihat pembayaran berikutnya (mis. ke-7 dari 24), bulan lunas, dan sisa utang.
+- **Tandai sudah dibayar**: dicatat sebagai pengeluaran kategori Tagihan (nominal bisa diubah bila ada denda), jadi saldo rekening ikut berkurang. Salah tandai: hapus transaksinya di Riwayat.
+- **Autodebet** (opsional): dicatat otomatis di tanggal jatuh tempo, walau app tidak dibuka. Pembayaran yang dihapus tidak dibuat ulang.
+- **Pengingat**: notifikasi H-1, di hari jatuh tempo, dan bila terlambat (maks. 7 hari), tanpa menampilkan nominal.
+- **Batas aman harian**: tagihan bulan ini disisihkan di muka, dan membayarnya tidak dihitung sebagai belanja hari ini.
+- Tersimpan di profil akun (ikut pindah HP), maksimal 20 kewajiban. Tidak perlu mengubah skema Supabase.
+
 ## Target
 
 **Beranda → Target → Buat target**, mis. 🏠 Beli rumah Rp 500 jt.
@@ -224,3 +235,21 @@ Setiap `git push` ke branch `main`, GitHub Actions ([.github/workflows/release.y
 | `KEYSTORE_PASSWORD` | nilai `storePassword` di `android/key.properties` |
 
 Untuk build lokal, tambahkan `"UPDATE_REPO": "namakamu/dompetku"` ke `env.json`.
+
+## Catat dengan suara
+
+Tombol mic ada di form **+** dan di shortcut (tombol ungu). Ucapkan transaksinya, mis. *"makan siang tiga puluh lima ribu terus dapat bonus lima ratus ribu"*. Angka yang dieja ("satu setengah juta", "1 juta 500 ribu") dibaca sebagai digit, dan beberapa transaksi dalam satu kalimat (dipisah "dan / terus / lalu / koma") disimpan sekaligus. Suara diproses oleh layanan pengenal suara bawaan HP (Google), bukan oleh Dompetku.
+
+## Biaya admin & bunga otomatis
+
+Saat menambah/mengubah rekening, isi **Admin / bulan**, **Bunga % / tahun**, dan tanggalnya (default akhir bulan), atau ketuk usulan yang muncul dari nama rekening (mis. "BCA", "Krom Boost", "Deposito Krom").
+
+- **Tarif disimpan di [assets/bank_rates.json](assets/bank_rates.json)** (34 produk, riset lintas sumber 20 Des 2026: situs resmi, RIPLAY/PDF bank, Kontan, CNBC, akun resmi bank di X/Threads). Tiap produk punya satu angka admin, tanggal potong (`feeDay`), tanggal bunga masuk (`payDay`), sumber, dan tingkat keyakinan (`confidence`). Aplikasi mengunduh file ini dari GitHub seminggu sekali: **ubah file itu di branch `main` dan semua pengguna mendapat tarif baru tanpa APK baru.** Tarif baru hanya mengubah usulan; rekening yang sudah diatur tidak berubah sendiri.
+- Tanggal potong admin (default): BCA & Mandiri tgl 1, BRI tgl 16, BSI tgl 3, BNI akhir bulan (keyakinan rendah). Bunga: bank besar akhir bulan; Jago, Krom, Superbank tgl 28; Jenius tgl 27; LINE Bank tgl 25; SeaBank & Neo harian (dicatat akhir bulan).
+- Bunga progresif (Jenius) dan admin gratis bila saldo cukup (BSI Easy Wadiah ≥ Rp 1 juta) didukung.
+- Pajak bunga: 20% final atas bunga kotor bila total tabungan + deposito di bank yang sama > Rp 7,5 juta (PP 131/2000, PMK 212/PMK.03/2018).
+- **Bunga bersih otomatis:** saldo × bunga ÷ 12 (bertingkat menurut saldo bila bank begitu), lalu dipotong pajak 20% bila total saldo di bank yang sama (semua kantong) di atas Rp 7,5 juta. Bulan pertama dihitung sebagian.
+- **Deposito:** pilih Deposito + tenor (1/3/6/12 bulan). Bunga bersih masuk saat jatuh tempo dan menambah pokok (perpanjangan otomatis).
+- Satu bank dengan beberapa produk (mis. Krom Tabungan Utama, Kantong Boost, Deposito) = beberapa kantong; pajaknya dihitung gabungan.
+- Dicatat otomatis (cek harian ~07.00 & saat aplikasi dibuka), mulai sejak aturan dibuat; tidak dobel di beberapa HP; transaksi otomatis yang dihapus tidak dibuat ulang.
+- **Perlu menjalankan ulang `supabase/schema.sql`** (kolom `accounts.auto`). Sebelum itu, pengaturan tetap jalan di HP tapi belum tersinkron.

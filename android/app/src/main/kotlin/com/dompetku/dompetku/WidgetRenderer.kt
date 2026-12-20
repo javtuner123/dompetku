@@ -89,6 +89,7 @@ object WidgetRenderer {
         // ---- Tombol: buka pop-up input (keyboard HP) ----
         v.setOnClickPendingIntent(R.id.btn_expense, quickInput(ctx, "expense"))
         v.setOnClickPendingIntent(R.id.btn_income, quickInput(ctx, "income"))
+        v.setOnClickPendingIntent(R.id.btn_voice, quickInput(ctx, "voice"))
 
         applyInput(ctx, v, data)
         return v

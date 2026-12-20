@@ -2,12 +2,14 @@ package com.dompetku.dompetku
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -34,6 +36,7 @@ import org.json.JSONArray
 class QuickInputActivity : Activity() {
     companion object {
         const val EXTRA_TYPE = "type"
+        private const val REQ_VOICE = 4711
         private const val LIME = 0xFFD4FF3A.toInt()
         private const val MINT = 0xFF6BF0C3.toInt()
         private const val BLACK = 0xFF0A0A0E.toInt()
@@ -51,6 +54,8 @@ class QuickInputActivity : Activity() {
     private var amount: Long? = null
     private var note = ""
     private var saving = false
+    /** >1 transaksi dalam satu kalimat (mis. hasil suara). */
+    private var multi: List<QuickParser.Result> = emptyList()
 
     private data class Acc(val id: String, val name: String)
     private var accounts: List<Acc> = emptyList()
@@ -92,7 +97,8 @@ class QuickInputActivity : Activity() {
         setContentView(R.layout.quick_input)
         fitAboveKeyboard()
 
-        tabIncome = intent.getStringExtra(EXTRA_TYPE) == "income"
+        val launchType = intent.getStringExtra(EXTRA_TYPE)
+        tabIncome = launchType == "income"
         income = tabIncome
         category = list.first().key
 
@@ -110,6 +116,7 @@ class QuickInputActivity : Activity() {
         findViewById<TextView>(R.id.q_income).setOnClickListener { setTab(true) }
         findViewById<TextView>(R.id.q_save).setOnClickListener { save() }
         findViewById<TextView>(R.id.q_open_app).setOnClickListener { openApp() }
+        findViewById<View>(R.id.q_mic).setOnClickListener { startVoice() }
         findViewById<TextView>(R.id.q_type_auto).setOnClickListener {
             typeManual = false
             catManual = false
@@ -126,11 +133,49 @@ class QuickInputActivity : Activity() {
         }
 
         render()
+        if (launchType == "voice" && savedInstanceState == null) {
+            startVoice()
+            return
+        }
+        showKeyboard()
+    }
+
+    private fun showKeyboard() {
         text.requestFocus()
         text.postDelayed({
             (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                 .showSoftInput(text, InputMethodManager.SHOW_IMPLICIT)
         }, 80)
+    }
+
+    /** Pengenal suara bawaan Android (Google), bahasa Indonesia. */
+    private fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_VOICE)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Input suara tidak tersedia di HP ini. Silakan ketik.", Toast.LENGTH_LONG).show()
+            showKeyboard()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VOICE) return
+        val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (resultCode == RESULT_OK && !spoken.isNullOrBlank()) {
+            text.setText(spoken.take(200))
+            text.setSelection(text.text.length)
+        } else {
+            showKeyboard()
+        }
     }
 
     /**
@@ -171,6 +216,7 @@ class QuickInputActivity : Activity() {
     private fun reparse(force: Boolean = false) {
         val raw = text.text.toString()
         if (raw.isBlank()) {
+            multi = emptyList()
             amount = null
             note = ""
             if (!accManual) accountId = defaultAcc
@@ -179,7 +225,10 @@ class QuickInputActivity : Activity() {
                 category = list.first().key
             }
         } else {
-            val r = QuickParser.parse(raw, tabIncome, accounts.map { it.id to it.name })
+            val accPairs = accounts.map { it.id to it.name }
+            val many = QuickParser.parseMany(raw, tabIncome, accPairs)
+            multi = if (many.size > 1) many else emptyList()
+            val r = many.firstOrNull() ?: QuickParser.parse(raw, tabIncome, accPairs)
             if (!accManual) accountId = r.accountId ?: defaultAcc
             amount = r.amount
             note = r.note
@@ -208,8 +257,18 @@ class QuickInputActivity : Activity() {
         inc.background = pill(if (income) MINT else 0)
         inc.setTextColor(if (income) BLACK else MUTED)
 
+        val isMulti = multi.isNotEmpty()
         val typeRow = findViewById<View>(R.id.q_type_row)
-        typeRow.visibility = if (text.text.isBlank()) View.GONE else View.VISIBLE
+        typeRow.visibility = if (text.text.isBlank() || isMulti) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.q_cats_scroll).visibility = if (isMulti) View.GONE else View.VISIBLE
+        val multiView = findViewById<TextView>(R.id.q_multi)
+        multiView.visibility = if (isMulti) View.VISIBLE else View.GONE
+        multiView.text = multi.joinToString("\n") { m ->
+            val cat = (if (m.income) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats)
+                .firstOrNull { it.key == m.category }?.name ?: m.category
+            "${if (m.income) "+" else "−"}Rp ${WidgetRenderer.formatRp(m.amount ?: 0)}  ·  $cat" +
+                (if (m.note.isNotEmpty()) "  ·  ${m.note}" else "")
+        }
         findViewById<TextView>(R.id.q_type_hint).text =
             if (typeManual) "Jenis dipilih manual"
             else "Jenis ditebak otomatis · ketuk di atas untuk ganti"
@@ -220,7 +279,11 @@ class QuickInputActivity : Activity() {
 
         val amt = findViewById<TextView>(R.id.q_amount)
         val a = amount
-        if (a == null) {
+        if (isMulti) {
+            amt.text = "${multi.size} transaksi"
+            amt.setTextColor(TEXT)
+            amt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        } else if (a == null) {
             amt.text = if (text.text.isBlank()) "Rp 0" else "Rp 0 · tulis nominalnya"
             amt.setTextColor(FAINT)
             amt.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (text.text.isBlank()) 26f else 18f)
@@ -229,13 +292,17 @@ class QuickInputActivity : Activity() {
             amt.setTextColor(accent)
             amt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
         }
-        findViewById<TextView>(R.id.q_note_preview).text = note
+        findViewById<TextView>(R.id.q_note_preview).text = if (isMulti) "" else note
 
         val save = findViewById<TextView>(R.id.q_save)
-        val ready = a != null
-        save.background = pill(if (ready) accent else CHIP, 18)
+        val ready = if (isMulti) multi.all { it.amount != null } else a != null
+        save.background = pill(if (ready) (if (isMulti) LIME else accent) else CHIP, 18)
         save.setTextColor(if (ready) BLACK else FAINT)
-        save.text = if (income) "Simpan pemasukan" else "Simpan pengeluaran"
+        save.text = when {
+            isMulti -> "Simpan ${multi.size} transaksi"
+            income -> "Simpan pemasukan"
+            else -> "Simpan pengeluaran"
+        }
 
         cats.removeAllViews()
         var selView: View? = null
@@ -297,6 +364,10 @@ class QuickInputActivity : Activity() {
 
     private fun save() {
         if (saving) return
+        if (multi.isNotEmpty()) {
+            saveMulti()
+            return
+        }
         val value = amount
         if (value == null) {
             error.text = if (text.text.isBlank())
@@ -333,6 +404,25 @@ class QuickInputActivity : Activity() {
             "Tersimpan: ${cat.name} · Rp ${WidgetRenderer.formatRp(value)}",
             Toast.LENGTH_SHORT
         ).show()
+        finish()
+    }
+
+    private fun saveMulti() {
+        if (multi.any { it.amount == null }) return
+        saving = true
+        val base = System.currentTimeMillis()
+        multi.forEachIndexed { i, m ->
+            val acc = m.accountId ?: accountId
+            val uri = Uri.parse(
+                "dompetku://save?type=${if (m.income) "income" else "expense"}" +
+                    "&amount=${m.amount}&cat=${m.category}" +
+                    "&note=${Uri.encode(m.note)}&n=${base + i}" +
+                    (acc?.let { "&acc=${Uri.encode(it)}" } ?: "")
+            )
+            HomeWidgetBackgroundIntent.getBroadcast(this, uri).send()
+        }
+        SyncWorker.schedule(this)
+        Toast.makeText(this, "Tersimpan: ${multi.size} transaksi", Toast.LENGTH_SHORT).show()
         finish()
     }
 

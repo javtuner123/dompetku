@@ -86,7 +86,7 @@ object QuickParser {{
         defaultIncome: Boolean,
         accounts: List<Pair<String, String>> = emptyList(),
     ): Result {{
-        var text = input.trim()
+        var text = SpokenText.normalize(input.trim())
 
         // ---- Rekening: nama terpanjang yang muncul sebagai kata utuh ----
         var accountId: String? = null
@@ -166,6 +166,16 @@ object QuickParser {{
 
         return Result(amount, income, category, note, detected, expenseCategory, incomeCategory, accountId)
     }}
+
+    /** Beberapa transaksi dalam satu kalimat (lihat SpokenText.split). */
+    fun parseMany(
+        input: String,
+        defaultIncome: Boolean,
+        accounts: List<Pair<String, String>> = emptyList(),
+    ): List<Result> =
+        SpokenText.split(SpokenText.normalize(input.trim())) {{
+            parse(it, defaultIncome, accounts).amount != null
+        }}.map {{ parse(it, defaultIncome, accounts) }}
 
     private fun value(num: String, unit: String?): Long? {{
         val mult = when (unit?.lowercase()) {{

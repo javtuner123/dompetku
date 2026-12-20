@@ -14,6 +14,7 @@ import 'audit_screen.dart';
 import 'components.dart';
 import 'home_screen.dart';
 import 'insight_screen.dart';
+import 'obligations_ui.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -43,6 +44,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   Future<void> _openTxn(String? id) async {
     if (id == null || !mounted) return;
+    if (id == 'obl') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const ObligationsScreen()),
+          );
+        }
+      });
+      return;
+    }
     final st = context.read<AppState>();
     await st.reload();
     final t = st.txns.where((x) => x.id == id).firstOrNull;

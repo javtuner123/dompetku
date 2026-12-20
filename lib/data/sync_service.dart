@@ -40,11 +40,13 @@ class SyncService {
   }
 
   static SupabaseClient _client() => SupabaseClient(
-        Env.supabaseUrl,
-        Env.supabaseAnonKey,
-        authOptions: const AuthClientOptions(
-            autoRefreshToken: false, authFlowType: AuthFlowType.implicit),
-      );
+    Env.supabaseUrl,
+    Env.supabaseAnonKey,
+    authOptions: const AuthClientOptions(
+      autoRefreshToken: false,
+      authFlowType: AuthFlowType.implicit,
+    ),
+  );
 
   static String? _configProblem() {
     if (Env.hasSupabase) return null;
@@ -61,10 +63,12 @@ class SyncService {
     if (m.contains('email not confirmed')) {
       return 'Email belum diverifikasi. Daftar ulang untuk kirim kode baru.';
     }
-    if (m.contains('already registered') || m.contains('already been registered')) {
+    if (m.contains('already registered') ||
+        m.contains('already been registered')) {
       return 'Email ini sudah terdaftar. Silakan masuk.';
     }
-    if (m.contains('expired') || m.contains('invalid') && m.contains('otp') ||
+    if (m.contains('expired') ||
+        m.contains('invalid') && m.contains('otp') ||
         m.contains('token has expired')) {
       return 'Kode salah atau kedaluwarsa.';
     }
@@ -87,7 +91,9 @@ class SyncService {
     return e.message;
   }
 
-  static Future<AuthOutcome> _guard(Future<AuthOutcome> Function(SupabaseClient c) fn) async {
+  static Future<AuthOutcome> _guard(
+    Future<AuthOutcome> Function(SupabaseClient c) fn,
+  ) async {
     final problem = _configProblem();
     if (problem != null) return AuthOutcome(error: problem);
     final c = _client();
@@ -97,7 +103,9 @@ class SyncService {
       return AuthOutcome(error: _friendly(e));
     } catch (e) {
       debugPrint('auth error: $e');
-      return const AuthOutcome(error: 'Tidak bisa terhubung. Cek koneksi internet.');
+      return const AuthOutcome(
+        error: 'Tidak bisa terhubung. Cek koneksi internet.',
+      );
     } finally {
       await c.dispose();
     }
@@ -105,69 +113,93 @@ class SyncService {
 
   // ---------------- AUTH ----------------
 
-  static Future<AuthOutcome> signIn(String email, String password) =>
-      _locked(() => _guard((c) async {
-            final res = await c.auth.signInWithPassword(
-                email: email.trim().toLowerCase(), password: password);
-            await _onAuthenticated(c, res.session);
-            return const AuthOutcome();
-          }));
+  static Future<AuthOutcome> signIn(String email, String password) => _locked(
+    () => _guard((c) async {
+      final res = await c.auth.signInWithPassword(
+        email: email.trim().toLowerCase(),
+        password: password,
+      );
+      await _onAuthenticated(c, res.session);
+      return const AuthOutcome();
+    }),
+  );
 
-  static Future<AuthOutcome> signUp(String name, String email, String password) =>
-      _locked(() => _guard((c) async {
-            final res = await c.auth.signUp(
-              email: email.trim().toLowerCase(),
-              password: password,
-              data: {'name': name.trim()},
-            );
-            if (res.session != null) {
-              // Konfirmasi email dimatikan di Supabase -> langsung masuk.
-              await _onAuthenticated(c, res.session);
-              return const AuthOutcome();
-            }
-            // Supabase tidak memberi tahu jika email sudah dipakai (anti enumerasi):
-            // identities kosong = email sudah terdaftar.
-            if (res.user?.identities?.isEmpty ?? false) {
-              return const AuthOutcome(
-                  error: 'Email ini sudah terdaftar. Silakan masuk.');
-            }
-            return const AuthOutcome(needsCode: true);
-          }));
+  static Future<AuthOutcome> signUp(
+    String name,
+    String email,
+    String password,
+  ) => _locked(
+    () => _guard((c) async {
+      final res = await c.auth.signUp(
+        email: email.trim().toLowerCase(),
+        password: password,
+        data: {'name': name.trim()},
+      );
+      if (res.session != null) {
+        // Konfirmasi email dimatikan di Supabase -> langsung masuk.
+        await _onAuthenticated(c, res.session);
+        return const AuthOutcome();
+      }
+      // Supabase tidak memberi tahu jika email sudah dipakai (anti enumerasi):
+      // identities kosong = email sudah terdaftar.
+      if (res.user?.identities?.isEmpty ?? false) {
+        return const AuthOutcome(
+          error: 'Email ini sudah terdaftar. Silakan masuk.',
+        );
+      }
+      return const AuthOutcome(needsCode: true);
+    }),
+  );
 
-  static Future<AuthOutcome> verifySignup(String email, String code) =>
-      _locked(() => _guard((c) async {
-            final res = await c.auth.verifyOTP(
-                email: email.trim().toLowerCase(),
-                token: code.trim(),
-                type: OtpType.signup);
-            await _onAuthenticated(c, res.session);
-            return const AuthOutcome();
-          }));
+  static Future<AuthOutcome> verifySignup(String email, String code) => _locked(
+    () => _guard((c) async {
+      final res = await c.auth.verifyOTP(
+        email: email.trim().toLowerCase(),
+        token: code.trim(),
+        type: OtpType.signup,
+      );
+      await _onAuthenticated(c, res.session);
+      return const AuthOutcome();
+    }),
+  );
 
-  static Future<AuthOutcome> sendResetCode(String email) =>
-      _locked(() => _guard((c) async {
-            await c.auth.resetPasswordForEmail(email.trim().toLowerCase());
-            return const AuthOutcome();
-          }));
+  static Future<AuthOutcome> sendResetCode(String email) => _locked(
+    () => _guard((c) async {
+      await c.auth.resetPasswordForEmail(email.trim().toLowerCase());
+      return const AuthOutcome();
+    }),
+  );
 
   static Future<AuthOutcome> resetPassword(
-          String email, String code, String newPassword) =>
-      _locked(() => _guard((c) async {
-            final res = await c.auth.verifyOTP(
-                email: email.trim().toLowerCase(),
-                token: code.trim(),
-                type: OtpType.recovery);
-            if (res.session == null) {
-              return const AuthOutcome(error: 'Kode salah atau kedaluwarsa.');
-            }
-            final up = await c.auth.updateUser(UserAttributes(password: newPassword));
-            await _onAuthenticated(c, c.auth.currentSession ?? res.session, user: up.user);
-            return const AuthOutcome();
-          }));
+    String email,
+    String code,
+    String newPassword,
+  ) => _locked(
+    () => _guard((c) async {
+      final res = await c.auth.verifyOTP(
+        email: email.trim().toLowerCase(),
+        token: code.trim(),
+        type: OtpType.recovery,
+      );
+      if (res.session == null) {
+        return const AuthOutcome(error: 'Kode salah atau kedaluwarsa.');
+      }
+      final up = await c.auth.updateUser(UserAttributes(password: newPassword));
+      await _onAuthenticated(
+        c,
+        c.auth.currentSession ?? res.session,
+        user: up.user,
+      );
+      return const AuthOutcome();
+    }),
+  );
 
   /// Simpan sesi, pastikan data lokal milik user ini, tarik profil.
-  static Future<void> _onAuthenticated(SupabaseClient c, Session? session,
-      {User? user}) async {
+  static Future<void> _onAuthenticated(
+    SupabaseClient c,
+    Session? session, {
+    User? user,
+  }) async {
     if (session == null) throw const AuthException('Sesi tidak valid');
     final u = user ?? session.user;
     final prevOwner = await SettingsStore.ownerId();
@@ -181,31 +213,32 @@ class SyncService {
     await SettingsStore.setOwnerId(u.id);
 
     final meta = u.userMetadata ?? const {};
-    final settings =
-        AppSettings.fromProfile(meta, await SettingsStore.load());
+    final settings = AppSettings.fromProfile(meta, await SettingsStore.load());
     await SettingsStore.save(settings, markDirty: false);
     if (meta['onboarded'] == true) await SettingsStore.setOnboarded();
   }
 
   /// Logout: sync terakhir, cabut sesi di server, hapus data dari HP.
   static Future<void> signOut() => _locked(() async {
-        final refresh = await SettingsStore.refreshToken();
-        if (refresh != null && Env.hasSupabase) {
-          final c = _client();
-          try {
-            await _syncWith(c, refresh);
-            final s = await SettingsStore.refreshToken();
-            if (s != null) {
-              await c.auth.setSession(s);
-              await c.auth.signOut();
-            }
-          } catch (_) {/* offline: tetap hapus lokal */} finally {
-            await c.dispose();
-          }
+    final refresh = await SettingsStore.refreshToken();
+    if (refresh != null && Env.hasSupabase) {
+      final c = _client();
+      try {
+        await _syncWith(c, refresh);
+        final s = await SettingsStore.refreshToken();
+        if (s != null) {
+          await c.auth.setSession(s);
+          await c.auth.signOut();
         }
-        await LocalDb.instance.wipe();
-        await SettingsStore.wipeUserData();
-      });
+      } catch (_) {
+        /* offline: tetap hapus lokal */
+      } finally {
+        await c.dispose();
+      }
+    }
+    await LocalDb.instance.wipe();
+    await SettingsStore.wipeUserData();
+  });
 
   static Future<bool> get isLoggedIn async =>
       (await SettingsStore.refreshToken()) != null;
@@ -238,14 +271,42 @@ class SyncService {
         e.message.contains('account') && e.message.contains('schema cache');
   }
 
+  /// Server belum punya kolom accounts.auto (schema.sql lama).
+  static bool _accountsAutoMissing = false;
+
   /// Sinkron rekening. false = server belum punya tabel rekening.
   static Future<bool> _syncAccounts(
-      SupabaseClient c, String userId, bool forceReconcile) async {
+    SupabaseClient c,
+    String userId,
+    bool forceReconcile,
+  ) async {
     try {
       final pending = await LocalDb.instance.unsyncedAccounts();
+      _accountsAutoMissing = false;
       if (pending.isNotEmpty) {
-        await c.from('accounts').upsert(
-            pending.map((a) => {...a.toRemote(), 'user_id': userId}).toList());
+        try {
+          await c
+              .from('accounts')
+              .upsert(
+                pending
+                    .map((a) => {...a.toRemote(), 'user_id': userId})
+                    .toList(),
+              );
+        } on PostgrestException catch (e) {
+          if (!_isMissingSchema(e) || !e.message.contains('auto')) rethrow;
+          // Server belum punya kolom admin/bunga: kirim tanpa kolom itu.
+          _accountsAutoMissing = true;
+          await c
+              .from('accounts')
+              .upsert(
+                pending
+                    .map(
+                      (a) =>
+                          {...a.toRemote(), 'user_id': userId}..remove('auto'),
+                    )
+                    .toList(),
+              );
+        }
         await LocalDb.instance.markAccountsSynced(pending.map((a) => a.id));
       }
       final since = await SettingsStore.lastPullAccounts();
@@ -254,14 +315,17 @@ class SyncService {
       final rows = await q.order('synced_at').limit(1000);
       if (rows.isNotEmpty) {
         await LocalDb.instance.mergeRemoteAccounts(
-            rows.map<Account>((r) => Account.fromRemote(r)).toList());
+          rows.map<Account>((r) => Account.fromRemote(r)).toList(),
+        );
         await SettingsStore.setLastPullAccounts(
-            DateTime.parse(rows.last['synced_at'] as String));
+          DateTime.parse(rows.last['synced_at'] as String),
+        );
       }
       if (forceReconcile) {
         final all = await c.from('accounts').select('id').limit(10000);
-        await LocalDb.instance
-            .removeSyncedAccountsNotIn(all.map((r) => r['id'] as String).toSet());
+        await LocalDb.instance.removeSyncedAccountsNotIn(
+          all.map((r) => r['id'] as String).toSet(),
+        );
       }
       return true;
     } on PostgrestException catch (e) {
@@ -272,21 +336,30 @@ class SyncService {
     }
   }
 
-  static Future<SyncResult> _syncWith(SupabaseClient c, String refresh,
-      {bool forceReconcile = false}) async {
+  static Future<SyncResult> _syncWith(
+    SupabaseClient c,
+    String refresh, {
+    bool forceReconcile = false,
+  }) async {
     try {
       final auth = await c.auth.setSession(refresh);
-      await SettingsStore.setRefreshToken(auth.session?.refreshToken ?? refresh);
+      await SettingsStore.setRefreshToken(
+        auth.session?.refreshToken ?? refresh,
+      );
       final userId = auth.user?.id;
       if (userId == null) return SyncResult.notLoggedIn;
 
       // 0) Profil (budget, nama, dll.)
       if (await SettingsStore.profileDirty()) {
         final s = await SettingsStore.load();
-        await c.auth.updateUser(UserAttributes(data: {
-          ...s.toProfile(),
-          'onboarded': await SettingsStore.isOnboarded(),
-        }));
+        await c.auth.updateUser(
+          UserAttributes(
+            data: {
+              ...s.toProfile(),
+              'onboarded': await SettingsStore.isOnboarded(),
+            },
+          ),
+        );
         await SettingsStore.setProfileClean();
         final rotated = c.auth.currentSession?.refreshToken;
         if (rotated != null) await SettingsStore.setRefreshToken(rotated);
@@ -304,6 +377,7 @@ class SyncService {
           if (!serverHasAccounts) m.remove('account_id');
           return m;
         }
+
         try {
           await c.from('transactions').upsert(chunk.map(row).toList());
         } on PostgrestException catch (e) {
@@ -326,10 +400,12 @@ class SyncService {
         }
         final rows = await q.order('synced_at').limit(1000);
         if (rows.isEmpty) break;
-        await LocalDb.instance
-            .mergeRemote(rows.map<Txn>((r) => Txn.fromRemote(r)).toList());
+        await LocalDb.instance.mergeRemote(
+          rows.map<Txn>((r) => Txn.fromRemote(r)).toList(),
+        );
         await SettingsStore.setLastPull(
-            DateTime.parse(rows.last['synced_at'] as String));
+          DateTime.parse(rows.last['synced_at'] as String),
+        );
         if (rows.length < 1000) break;
       }
 
@@ -342,7 +418,7 @@ class SyncService {
           DateTime.now().difference(lastRec) > const Duration(minutes: 10)) {
         final remoteIds = <String>{};
         const page = 1000;
-        for (var from = 0;; from += page) {
+        for (var from = 0; ; from += page) {
           final rows = await c
               .from('transactions')
               .select('id')
@@ -355,7 +431,9 @@ class SyncService {
         await SettingsStore.setLastReconcile(DateTime.now());
       }
 
-      if (serverHasAccounts && await SettingsStore.serverOutdated()) {
+      if (_accountsAutoMissing) {
+        await SettingsStore.setServerOutdated(true);
+      } else if (serverHasAccounts && await SettingsStore.serverOutdated()) {
         // Server baru diperbarui: kirim ulang semua agar rekening ikut tercatat.
         await SettingsStore.setServerOutdated(false);
         await LocalDb.instance.markAllUnsynced();

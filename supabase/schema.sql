@@ -81,6 +81,12 @@ create policy "own rows" on public.accounts
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- Biaya admin & bunga bulanan per rekening (dicatat otomatis oleh aplikasi)
+alter table public.accounts add column if not exists auto jsonb not null default '{}'::jsonb;
+alter table public.accounts drop constraint if exists accounts_auto_check;
+alter table public.accounts add constraint accounts_auto_check
+  check (jsonb_typeof(auto) = 'object' and pg_column_size(auto) <= 512);
+
 -- Transaksi boleh terikat ke rekening (null = tanpa rekening)
 alter table public.transactions add column if not exists account_id uuid;
 

@@ -15,6 +15,8 @@ class NotificationService {
   static bool _ready = false;
   static const _dailyId = 1001;
   static const _salaryId = 1002;
+  static const _oblDueId = 1003;
+  static const _oblPaidId = 1004;
 
   /// ID transaksi dari notifikasi yang diketuk (mis. "Gaji tercatat").
   static final taps = StreamController<String>.broadcast();
@@ -39,7 +41,11 @@ class NotificationService {
       ),
       onDidReceiveNotificationResponse: (r) {
         final p = r.payload;
-        if (p != null && p.startsWith('txn:')) taps.add(p.substring(4));
+        if (p == 'obl') {
+          taps.add('obl');
+        } else if (p != null && p.startsWith('txn:')) {
+          taps.add(p.substring(4));
+        }
       },
     );
     _ready = true;
@@ -61,9 +67,9 @@ class NotificationService {
     await init();
     final d = await _plugin.getNotificationAppLaunchDetails();
     final p = d?.notificationResponse?.payload;
-    if (d?.didNotificationLaunchApp != true || p == null || !p.startsWith('txn:')) {
-      return null;
-    }
+    if (d?.didNotificationLaunchApp != true || p == null) return null;
+    if (p == 'obl') return 'obl';
+    if (!p.startsWith('txn:')) return null;
     return p.substring(4);
   }
 
@@ -85,6 +91,41 @@ class NotificationService {
           color: Color(0xFFD4FF3A),
         ),
       ),
+    );
+  }
+
+  static const _oblDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'obligations',
+      'Cicilan & kewajiban',
+      channelDescription: 'Pengingat jatuh tempo & autodebet cicilan',
+      importance: Importance.high,
+      priority: Priority.high,
+      color: Color(0xFFB79CFF),
+    ),
+    iOS: DarwinNotificationDetails(),
+  );
+
+  /// Pengingat jatuh tempo. Nominal tidak pernah ditampilkan.
+  static Future<void> obligationDue(String title, String body) async {
+    await init();
+    await _plugin.show(
+      id: _oblDueId,
+      title: title,
+      body: body,
+      payload: 'obl',
+      notificationDetails: _oblDetails,
+    );
+  }
+
+  static Future<void> obligationPaid(int n) async {
+    await init();
+    await _plugin.show(
+      id: _oblPaidId,
+      title: n == 1 ? 'Cicilan autodebet tercatat' : '$n cicilan autodebet tercatat',
+      body: 'Pembayaran sudah dicatat sebagai pengeluaran. Ketuk untuk cek.',
+      payload: 'obl',
+      notificationDetails: _oblDetails,
     );
   }
 

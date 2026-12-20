@@ -132,6 +132,15 @@
                 android:textColor="#0A0A0E"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/btn_voice"
+                android:layout_width="46dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="7dp"
+                android:background="@drawable/widget_mic_bg"
+                android:contentDescription="Catat dengan suara"
+                android:padding="10dp"
+                android:src="@drawable/ic_mic" />
         </LinearLayout>
 
         <!-- Status / batal (selalu ada agar tata letak tidak melompat) -->

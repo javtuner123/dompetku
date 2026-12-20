@@ -1,3 +1,6 @@
+import '../data/bank_presets.dart';
+import '../services/bank_auto_service.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -66,7 +69,11 @@ class AccountsCard extends StatelessWidget {
                   return _Tile(
                     onTap: () => showAccountEditor(context),
                     child: Center(
-                      child: const Icon(Icons.add_rounded, size: 26, color: C.lime),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        size: 26,
+                        color: C.lime,
+                      ),
                     ),
                   );
                 }
@@ -160,9 +167,15 @@ class AccountPicker extends StatelessWidget {
             borderRadius: BorderRadius.circular(99),
           ),
           child: icon == null
-              ? Text(label, style: T.label(13, color: sel ? Colors.black : C.text))
-              : IconLabel(icon, label,
-                  style: T.label(13, color: sel ? Colors.black : C.text)),
+              ? Text(
+                  label,
+                  style: T.label(13, color: sel ? Colors.black : C.text),
+                )
+              : IconLabel(
+                  icon,
+                  label,
+                  style: T.label(13, color: sel ? Colors.black : C.text),
+                ),
         ),
       );
     }
@@ -210,10 +223,531 @@ class _AccountSheetState extends State<_AccountSheet> {
 
   bool get isNew => widget.account == null;
 
+  // Biaya admin & bunga otomatis
+  late final AccountAuto _oldAuto = widget.account?.auto ?? AccountAuto.none;
+  late final fee = TextEditingController(
+    text: _oldAuto.fee > 0 ? rp(_oldAuto.fee).replaceFirst('Rp ', '') : '',
+  );
+  late final rate = TextEditingController(
+    text: _oldAuto.tiers.isEmpty && _oldAuto.rateBp > 0
+        ? _fmtRate(_oldAuto.rateBp)
+        : '',
+  );
+  late int feeDay = _oldAuto.feeDay;
+  late int waive = _oldAuto.waive;
+  late int rateDay = _oldAuto.rateDay;
+  late bool tax = _oldAuto.tax;
+  late List<(int, int)> tiers = _oldAuto.tiers;
+  late bool progressive = _oldAuto.progressive;
+  late String bank = _oldAuto.bank;
+  late bool deposit = _oldAuto.deposit;
+  late int every = _oldAuto.every;
+  BankPreset? _preset;
+
+  static String _fmtRate(int bp) {
+    final v = bp / 100;
+    return (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString())
+        .replaceAll('.', ',');
+  }
+
+  /// null = tidak valid.
+  static int? _parseRate(String s) {
+    final t = s.trim().replaceAll('%', '').replaceAll(',', '.');
+    if (t.isEmpty) return 0;
+    final v = double.tryParse(t);
+    if (v == null || v < 0) return null;
+    final bp = (v * 100).round();
+    return bp > AccountAuto.maxRateBp ? null : bp;
+  }
+
+  AccountAuto _current() => AccountAuto(
+    fee: (_parse(fee.text) ?? 0).clamp(0, AccountAuto.maxFee),
+    feeDay: feeDay,
+    waive: waive,
+    rateBp: tiers.isEmpty ? (_parseRate(rate.text) ?? 0) : 0,
+    tiers: tiers,
+    progressive: tiers.isNotEmpty && progressive,
+    rateDay: rateDay,
+    tax: tax,
+    bank: bank,
+    deposit: deposit,
+    every: deposit ? every : 1,
+  );
+
+  /// Hasil isian admin & bunga; null + [error] bila tidak valid.
+  AccountAuto? _readAuto() {
+    final f = fee.text.trim().isEmpty ? 0 : _parse(fee.text);
+    if (f == null || f < 0 || f > AccountAuto.maxFee) {
+      setState(() => error = 'Biaya admin tidak valid (maks. Rp 1 juta)');
+      return null;
+    }
+    if (tiers.isEmpty && _parseRate(rate.text) == null) {
+      setState(() => error = 'Bunga tidak valid (0–20% per tahun)');
+      return null;
+    }
+    return _current();
+  }
+
+  void _applyPreset(BankPreset p) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _preset = p;
+      bank = p.bank;
+      fee.text = p.fee > 0 ? rp(p.fee).replaceFirst('Rp ', '') : '';
+      feeDay = p.feeDay;
+      waive = p.waive;
+      deposit = p.deposit;
+      if (p.deposit) {
+        // Deposito: jatuh tempo di tanggal penempatan (hari ini).
+        every = p.tenors.isEmpty
+            ? 1
+            : p.tenors.keys.reduce((a, b) => a < b ? a : b);
+        tiers = const [];
+        final bp = p.tenors[every] ?? 0;
+        rate.text = bp > 0 ? _fmtRate(bp) : '';
+        rateDay = DateTime.now().day;
+      } else {
+        every = 1;
+        rateDay = p.payDay;
+        // Satu tingkat = cukup ditulis sebagai satu angka.
+        if (p.tiers.length == 1) {
+          tiers = const [];
+          rate.text = p.tiers.first.$2 > 0 ? _fmtRate(p.tiers.first.$2) : '';
+        } else {
+          tiers = p.tiers;
+          progressive = p.progressive;
+          rate.text = '';
+        }
+      }
+      error = null;
+    });
+  }
+
+  void _setTenor(int m) {
+    setState(() {
+      every = m;
+      final bp = _preset?.tenors[m];
+      if (bp != null) rate.text = bp > 0 ? _fmtRate(bp) : '';
+    });
+  }
+
+  static String _dayLabel(int d) => d == 0 ? 'Akhir bulan' : 'Tgl $d';
+
+  static String _tierText((int, int) t) =>
+      '${t.$1 == 0 ? 'mulai Rp 0' : '≥ ${rpShort(t.$1)}'}: ${_fmtRate(t.$2)}%';
+
+  Future<void> _pickDay(int current, ValueChanged<int> onPick) async {
+    final v = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Pilih tanggal', style: T.display(18)),
+              const SizedBox(height: 4),
+              Text(
+                'Kebanyakan bank memotong admin & membayar bunga di akhir bulan',
+                textAlign: TextAlign.center,
+                style: T.body(13, color: C.muted),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: current == 0 ? C.lime : C.surface2,
+                    foregroundColor: current == 0 ? Colors.black : C.text,
+                  ),
+                  onPressed: () => Navigator.pop(c, 0),
+                  child: const Text('Akhir bulan'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var d = 1; d <= 31; d++)
+                    GestureDetector(
+                      onTap: () => Navigator.pop(c, d),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: d == current ? C.lime : C.surface2,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '$d',
+                          style: T.label(
+                            14,
+                            color: d == current ? Colors.black : C.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (v != null) setState(() => onPick(v));
+  }
+
+  Widget _chip(String label, bool sel, VoidCallback onTap) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: sel ? C.lime : C.surface2,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        label,
+        style: T.label(12.5, color: sel ? Colors.black : C.text),
+      ),
+    ),
+  );
+
+  /// Perkiraan bunga bersih dari saldo sekarang.
+  Widget _estimate(AppState st, AccountAuto cfg) {
+    final a = widget.account;
+    final bal = a == null
+        ? (_parse(balance.text) ?? 0)
+        : (st.balances[a.id] ?? 0);
+    var bankBal = bal;
+    if (cfg.bank.isNotEmpty) {
+      for (final o in st.accounts) {
+        if (o.id != a?.id &&
+            o.auto.bank.toLowerCase() == cfg.bank.toLowerCase()) {
+          bankBal += st.balances[o.id] ?? 0;
+        }
+      }
+    }
+    final r = BankAutoService.interest(bal, cfg, bankBalance: bankBal);
+    final per = cfg.deposit
+        ? (cfg.every == 1 ? 'per bulan' : 'tiap ${cfg.every} bulan')
+        : 'per bulan';
+    final String text;
+    if (bal <= 0) {
+      text = 'Isi saldo untuk melihat perkiraan bunga.';
+    } else if (r.gross <= 0) {
+      text = 'Dengan saldo ${rp(bal)}, bunganya Rp 0 (di bawah tingkat bunga).';
+    } else {
+      text =
+          'Bunga bersih ± ${rp(r.net)} $per'
+          '${r.tax > 0 ? '\n(kotor ${rp(r.gross)} − pajak 20% ${rp(r.tax)})' : '\n(tanpa pajak: saldo di bank ini ≤ Rp 7,5 jt)'}';
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: C.mint.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: IconLabel(
+        Icons.calculate_rounded,
+        text,
+        style: T.body(13, color: C.text),
+      ),
+    );
+  }
+
+  Widget _sourceLine(BankPreset p) {
+    final host = Uri.tryParse(p.source)?.host.replaceFirst('www.', '') ?? '';
+    final strong = p.verified && p.confidence == 'high';
+    final weak = !p.verified || p.confidence == 'low';
+    final (IconData icon, String text, Color color) = strong
+        ? (
+            Icons.verified_rounded,
+            'Bukti kuat${host.isEmpty ? '' : ' · sumber $host'} · dicek ${p.checked}',
+            C.mint,
+          )
+        : weak
+        ? (
+            Icons.help_outline_rounded,
+            'Bukti lemah · pastikan angka & tanggalnya di aplikasi bank',
+            C.coral,
+          )
+        : (
+            Icons.info_outline_rounded,
+            'Cukup yakin${host.isEmpty ? '' : ' · sumber $host'} · cocokkan dengan mutasi pertama',
+            C.lime,
+          );
+    return IconLabel(icon, text, style: T.body(12, color: color));
+  }
+
+  Widget _autoSection() {
+    final st = context.watch<AppState>();
+    final presets = st.bankRates.suggest(name.text);
+    final cfg = _current();
+    final hint = _preset?.hint;
+    Widget dayBtn(int d, ValueChanged<int> onPick, {String? label}) => Material(
+      color: C.surface2,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _pickDay(d, onPick),
+        child: Container(
+          width: 128,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
+          child: IconLabel(
+            Icons.event_rounded,
+            label ?? _dayLabel(d),
+            style: T.label(13, color: C.text),
+          ),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 18),
+        IconLabel(
+          Icons.autorenew_rounded,
+          'Biaya admin & bunga otomatis',
+          style: T.label(14, color: C.text),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Dicatat sendiri sesuai jadwal. Kosongkan bila tidak ada.',
+          style: T.body(12.5, color: C.muted),
+        ),
+        if (presets.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in presets)
+                _chip(
+                  '${p.label} · ${p.fee > 0 ? 'admin ${rp(p.fee)}' : 'gratis admin'}'
+                  '${p.headlineBp > 0 ? ' · ${p.deposit || p.tiers.length > 1 ? 's.d. ' : ''}${_fmtRate(p.headlineBp)}%' : ''}',
+                  identical(p, _preset),
+                  () => _applyPreset(p),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _chip(
+              'Tabungan',
+              !deposit,
+              () => setState(() {
+                deposit = false;
+                every = 1;
+              }),
+            ),
+            const SizedBox(width: 8),
+            _chip(
+              'Deposito',
+              deposit,
+              () => setState(() {
+                deposit = true;
+                tiers = const [];
+                if (rateDay == 0) rateDay = DateTime.now().day;
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: fee,
+                keyboardType: TextInputType.number,
+                inputFormatters: [RupiahFormatter()],
+                style: T.body(15.5),
+                onChanged: (_) => setState(() => error = null),
+                decoration: const InputDecoration(
+                  prefixText: 'Rp ',
+                  hintText: 'Admin / bulan',
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            dayBtn(feeDay, (v) => feeDay = v),
+          ],
+        ),
+        if (waive > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: IconLabel(
+                    Icons.money_off_rounded,
+                    'Gratis bila saldo akhir bulan minimal ${rp(waive)}',
+                    style: T.body(12.5, color: C.muted),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() => waive = 0),
+                  child: Text('Hapus', style: T.label(12.5, color: C.lime)),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+        if (tiers.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: C.surface2,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  progressive
+                      ? 'Bunga progresif: tiap bagian saldo dapat bunganya sendiri'
+                      : 'Bunga bertingkat menurut saldo (per tahun)',
+                  style: T.label(12.5, color: C.muted),
+                ),
+                const SizedBox(height: 4),
+                for (final t in tiers) Text(_tierText(t), style: T.body(13.5)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Dibayar ${_dayLabel(rateDay).toLowerCase()}',
+                        style: T.label(12, color: C.muted),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => setState(() => tiers = const []),
+                      child: Text(
+                        'Ganti jadi satu angka',
+                        style: T.label(12.5, color: C.lime),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: rate,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    LengthLimitingTextInputFormatter(5),
+                  ],
+                  style: T.body(15.5),
+                  onChanged: (_) => setState(() => error = null),
+                  decoration: const InputDecoration(
+                    suffixText: '% / tahun',
+                    hintText: 'Bunga',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              deposit
+                  ? dayBtn(
+                      rateDay,
+                      (v) => rateDay = v == 0 ? 28 : v,
+                      label:
+                          'Tempo tgl ${rateDay == 0 ? DateTime.now().day : rateDay}',
+                    )
+                  : dayBtn(rateDay, (v) => rateDay = v),
+            ],
+          ),
+        if (deposit) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Tenor (bunga dibayar saat jatuh tempo & ditambahkan ke pokok)',
+            style: T.label(12, color: C.muted),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final m in const [1, 3, 6, 12])
+                _chip(
+                  '$m bulan${_preset?.tenors[m] != null ? ' · ${_fmtRate(_preset!.tenors[m]!)}%' : ''}',
+                  every == m,
+                  () => _setTenor(m),
+                ),
+            ],
+          ),
+        ],
+        if (cfg.hasRate) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: tax,
+            activeThumbColor: C.lime,
+            onChanged: (v) => setState(() => tax = v),
+            title: Text('Potong pajak bunga 20%', style: T.body(14)),
+            subtitle: Text(
+              bank.isEmpty
+                  ? 'Bila saldo di atas Rp 7,5 juta'
+                  : 'Bila total saldo di $bank (semua kantong) di atas Rp 7,5 juta',
+              style: T.body(12, color: C.muted),
+            ),
+          ),
+          _estimate(st, cfg),
+        ],
+        if (_preset != null) ...[
+          const SizedBox(height: 8),
+          _sourceLine(_preset!),
+        ],
+        if (hint != null) ...[
+          const SizedBox(height: 6),
+          IconLabel(
+            Icons.info_outline_rounded,
+            hint,
+            style: T.body(12.5, color: C.muted),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Text(
+          cfg.active
+              ? 'Mulai dicatat sejak hari ini. Bunga dihitung dari saldo tercatat, '
+                    'jadi bisa sedikit beda dari bank.'
+              : 'Ketuk usulan di atas atau isi sendiri.',
+          style: T.body(12, color: C.faint),
+        ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     name.dispose();
     balance.dispose();
+    fee.dispose();
+    rate.dispose();
     super.dispose();
   }
 
@@ -237,8 +771,10 @@ class _AccountSheetState extends State<_AccountSheet> {
     if (st.accounts.any((a) => a.name.toLowerCase() == n.toLowerCase())) {
       return setState(() => error = 'Nama rekening sudah dipakai');
     }
+    final auto = _readAuto();
+    if (auto == null) return;
     setState(() => busy = true);
-    await st.addAccount(n, icon, b);
+    await st.addAccount(n, icon, b, auto: auto);
     if (mounted) Navigator.pop(context);
   }
 
@@ -252,8 +788,16 @@ class _AccountSheetState extends State<_AccountSheet> {
     )) {
       return setState(() => error = 'Nama rekening sudah dipakai');
     }
-    if (n != a.name || icon != a.icon) {
-      await st.updateAccount(a, name: n, icon: icon);
+    final auto = _readAuto();
+    if (auto == null) return;
+    final autoChanged = !auto.sameRules(a.auto);
+    if (n != a.name || icon != a.icon || autoChanged) {
+      await st.updateAccount(
+        a,
+        name: n,
+        icon: icon,
+        auto: autoChanged ? auto : null,
+      );
     }
     if (mounted) Navigator.pop(context);
   }
@@ -362,144 +906,156 @@ class _AccountSheetState extends State<_AccountSheet> {
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: C.faint,
-                    borderRadius: BorderRadius.circular(9),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: C.faint,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                a == null ? 'Rekening / kantong baru' : a.name,
-                style: T.display(22),
-              ),
-              if (a != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 16),
                 Text(
-                  'Saldo tercatat ${rp(bal)}',
-                  style: T.body(14, color: C.muted),
+                  a == null ? 'Rekening / kantong baru' : a.name,
+                  style: T.display(22),
                 ),
-              ],
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 46,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: AppIcons.accountKeys.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, i) {
-                    final e = AppIcons.accountKeys[i];
-                    final sel = e == icon;
-                    return GestureDetector(
-                      onTap: () => setState(() => icon = e),
-                      child: Container(
-                        width: 46,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: sel ? C.lime : C.surface2,
-                          borderRadius: BorderRadius.circular(16),
+                if (a != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Saldo tercatat ${rp(bal)}',
+                    style: T.body(14, color: C.muted),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 46,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: AppIcons.accountKeys.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final e = AppIcons.accountKeys[i];
+                      final sel = e == icon;
+                      return GestureDetector(
+                        onTap: () => setState(() => icon = e),
+                        child: Container(
+                          width: 46,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: sel ? C.lime : C.surface2,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Icon(
+                            AppIcons.of(e),
+                            size: 22,
+                            color: sel ? Colors.black : C.text,
+                          ),
                         ),
-                        child: Icon(AppIcons.of(e),
-                            size: 22, color: sel ? Colors.black : C.text),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: name,
-                maxLength: Account.maxName,
-                textCapitalization: TextCapitalization.words,
-                style: T.body(16),
-                onChanged: (_) => setState(() => error = null),
-                decoration: const InputDecoration(
-                  counterText: '',
-                  hintText: 'Nama, mis. BCA, GoPay, Tunai',
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
+                      );
+                    },
                   ),
                 ),
-              ),
-              if (isNew) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 TextField(
-                  controller: balance,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    signed: true,
-                  ),
-                  inputFormatters: [RupiahFormatter()],
+                  controller: name,
+                  maxLength: Account.maxName,
+                  textCapitalization: TextCapitalization.words,
                   style: T.body(16),
                   onChanged: (_) => setState(() => error = null),
                   decoration: const InputDecoration(
-                    prefixText: 'Rp ',
-                    hintText: 'Saldo saat ini (lihat di aplikasi bank)',
+                    counterText: '',
+                    hintText: 'Nama, mis. BCA, GoPay, Tunai',
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: 18,
                       vertical: 14,
                     ),
                   ),
                 ),
-              ],
-              if (error != null) ...[
-                const SizedBox(height: 8),
-                Text(error!, style: T.body(13, color: C.coral)),
-              ],
-              if (a != null) ...[
-                const SizedBox(height: 14),
-                _action(
-                  Icons.tune_rounded,
-                  'Cocokkan dengan saldo asli',
-                  'Ketik saldo di aplikasi bank; selisihnya disesuaikan',
-                  _reconcile,
-                ),
-                _action(
-                  Icons.swap_horiz_rounded,
-                  'Pindah saldo',
-                  'Top up e-wallet, tarik tunai, transfer antar rekening',
-                  _transfer,
-                ),
-                if (!isDefault)
-                  _action(
-                    Icons.star_rounded,
-                    'Jadikan rekening utama',
-                    'Dipilih otomatis saat mencatat transaksi',
-                    () async {
-                      await st.setDefaultAccount(a.id);
-                      if (context.mounted) Navigator.pop(context);
-                    },
-                  ),
-                _action(Icons.delete_outline_rounded, 'Hapus rekening', null, _delete, danger: true),
-              ],
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: C.lime,
-                    foregroundColor: Colors.black,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
+                if (isNew) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: balance,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      signed: true,
+                    ),
+                    inputFormatters: [RupiahFormatter()],
+                    style: T.body(16),
+                    onChanged: (_) => setState(() => error = null),
+                    decoration: const InputDecoration(
+                      prefixText: 'Rp ',
+                      hintText: 'Saldo saat ini (lihat di aplikasi bank)',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
+                      ),
                     ),
                   ),
-                  onPressed: busy ? null : (isNew ? _saveNew : _saveEdit),
-                  child: Text(
-                    isNew ? 'Tambah rekening' : 'Simpan',
-                    style: T.display(17, color: Colors.black),
+                ],
+                _autoSection(),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!, style: T.body(13, color: C.coral)),
+                ],
+                if (a != null) ...[
+                  const SizedBox(height: 14),
+                  _action(
+                    Icons.tune_rounded,
+                    'Cocokkan dengan saldo asli',
+                    'Ketik saldo di aplikasi bank; selisihnya disesuaikan',
+                    _reconcile,
+                  ),
+                  _action(
+                    Icons.swap_horiz_rounded,
+                    'Pindah saldo',
+                    'Top up e-wallet, tarik tunai, transfer antar rekening',
+                    _transfer,
+                  ),
+                  if (!isDefault)
+                    _action(
+                      Icons.star_rounded,
+                      'Jadikan rekening utama',
+                      'Dipilih otomatis saat mencatat transaksi',
+                      () async {
+                        await st.setDefaultAccount(a.id);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                    ),
+                  _action(
+                    Icons.delete_outline_rounded,
+                    'Hapus rekening',
+                    null,
+                    _delete,
+                    danger: true,
+                  ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 56,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: C.lime,
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    onPressed: busy ? null : (isNew ? _saveNew : _saveEdit),
+                    child: Text(
+                      isNew ? 'Tambah rekening' : 'Simpan',
+                      style: T.display(17, color: Colors.black),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -582,8 +1138,14 @@ class _TransferDialogState extends State<_TransferDialog> {
           children: [
             for (final a in widget.options)
               ChoiceChip(
-                label: IconLabel(AppIcons.of(a.icon), a.name,
-                    style: T.label(13, color: a.id == to.id ? Colors.black : C.text)),
+                label: IconLabel(
+                  AppIcons.of(a.icon),
+                  a.name,
+                  style: T.label(
+                    13,
+                    color: a.id == to.id ? Colors.black : C.text,
+                  ),
+                ),
                 selected: a.id == to.id,
                 selectedColor: C.lime,
                 labelStyle: T.label(
@@ -742,7 +1304,11 @@ class AccountsScreen extends StatelessWidget {
                       color: C.surface2,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: C.text),
+                    child: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 18,
+                      color: C.text,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -810,6 +1376,15 @@ class AccountsScreen extends StatelessWidget {
                               'Rekening utama',
                               gap: 4,
                               style: T.label(12, color: C.lime),
+                            ),
+                          if (a.auto.active)
+                            Text(
+                              [
+                                if (a.auto.fee > 0) 'Admin ${rp(a.auto.fee)}',
+                                if (a.auto.hasRate)
+                                  '${a.auto.deposit ? 'Deposito' : 'Bunga'} ${a.auto.tiers.isEmpty ? '${_AccountSheetState._fmtRate(a.auto.rateBp)}%' : 'bertingkat'}',
+                              ].join(' · '),
+                              style: T.label(12, color: C.muted),
                             ),
                         ],
                       ),

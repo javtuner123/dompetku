@@ -7,9 +7,13 @@ import 'package:uuid/uuid.dart';
 import '../core/env.dart';
 import '../data/db.dart';
 import '../services/holiday_service.dart';
+import '../data/bank_presets.dart';
+import '../services/bank_auto_service.dart';
 import '../services/salary_service.dart';
 import '../services/update_service.dart';
 import '../data/goals.dart';
+import '../data/obligations.dart';
+import '../services/obligation_service.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
 import '../data/sync_service.dart';
@@ -23,11 +27,15 @@ enum SyncState { idle, syncing, offline, error }
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
   List<Txn> txns = [];
   List<Account> accounts = [];
+
   /// Saldo per rekening (id -> rupiah), dihitung dari transaksi.
   Map<String, int> balances = {};
+  ObligationSummary obligations = ObligationSummary(const []);
   int get totalBalance => balances.values.fold(0, (a, b) => a + b);
+
   /// Rekening yang dipilih otomatis saat mencatat (pengaturan HP ini).
   String? defaultAccountId;
+
   /// Server masih memakai schema.sql lama (tabel rekening belum ada).
   bool serverOutdated = false;
 
@@ -41,7 +49,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Rekening default yang masih ada (atau rekening pertama).
   String? get activeDefaultAccountId =>
-      accountById(defaultAccountId)?.id ?? (accounts.isEmpty ? null : accounts.first.id);
+      accountById(defaultAccountId)?.id ??
+      (accounts.isEmpty ? null : accounts.first.id);
   AppSettings settings = const AppSettings();
   late Insights insights = Insights(const [], settings);
 
@@ -60,6 +69,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Kunci aplikasi (sidik jari / wajah / PIN layar HP).
   bool appLock = false;
   bool _locked = false;
+
   /// Sembunyikan dari recent apps & blok screenshot.
   bool secureScreen = true;
 
@@ -110,7 +120,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<String?> unlock() async {
     if (_authenticating) return null;
     _authenticating = true;
-    final r = await LockService.authenticate('Buka Dompetku untuk melihat keuanganmu');
+    final r = await LockService.authenticate(
+      'Buka Dompetku untuk melihat keuanganmu',
+    );
     _authenticating = false;
     _pausedAt = null;
     if (r == LockResult.ok) {
@@ -130,7 +142,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     _authenticating = true;
     final r = await LockService.authenticate(
-        on ? 'Verifikasi untuk mengaktifkan kunci' : 'Verifikasi untuk mematikan kunci');
+      on
+          ? 'Verifikasi untuk mengaktifkan kunci'
+          : 'Verifikasi untuk mematikan kunci',
+    );
     _authenticating = false;
     _pausedAt = null;
     if (r != LockResult.ok) return LockService.message(r);
@@ -179,7 +194,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       });
       final r = await UpdateService.install(path);
       if (r == InstallResult.needsPermission) {
-        updateError = 'Izinkan "Instal aplikasi tak dikenal" untuk Dompetku, '
+        updateError =
+            'Izinkan "Instal aplikasi tak dikenal" untuk Dompetku, '
             'lalu ketuk Perbarui lagi.';
       } else if (r == InstallResult.failed) {
         updateError = 'Pemasang tidak bisa dibuka. Coba lagi.';
@@ -197,11 +213,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Libur nasional (bawaan + unduhan kalender Google).
   Map<String, Holiday> holidays = const {};
 
+  /// Tarif bank (bawaan + unduhan dari GitHub), untuk usulan di form rekening.
+  BankRates bankRates = BankRates.empty;
+
+  Future<void> refreshBankRates() async {
+    if (bankRates.products.isEmpty) bankRates = await BankRatesService.load();
+    if (await BankRatesService.refreshIfStale()) {
+      bankRates = await BankRatesService.load();
+    }
+    notifyListeners();
+  }
+
   /// Perbarui data libur seminggu sekali (bila ada internet).
   Future<void> refreshHolidays() async {
     if (await HolidayService.refreshIfStale()) {
       holidays = await HolidayService.load();
-      if (await SalaryService.runDue(userKey: email ?? 'local') > 0) await reload();
+      if (bankRates.products.isEmpty) bankRates = await BankRatesService.load();
+      if (await SalaryService.runDue(userKey: email ?? 'local') > 0) {
+        await reload();
+      }
       notifyListeners();
     }
   }
@@ -209,7 +239,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> reload() async {
     // Gaji otomatis yang sudah jatuh tempo dicatat dulu.
     holidays = await HolidayService.load();
-    if (await SalaryService.runDue(userKey: email ?? 'local') > 0) {
+    final user = email ?? 'local';
+    if (await SalaryService.runDue(userKey: user) +
+            await BankAutoService.runDue(userKey: user) +
+            await ObligationService.runDue() >
+        0) {
       WidgetService.refresh();
       if (requiresLogin) Future.microtask(sync);
     }
@@ -224,7 +258,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void _recompute() {
     balances = computeBalances(accounts, txns);
-    insights = Insights(txns, settings);
+    obligations = ObligationSummary.of(
+      settings.obligations,
+      txns.map((t) => t.id),
+    );
+    insights = Insights(txns, settings, obligations: obligations);
     notifyListeners();
   }
 
@@ -248,6 +286,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
     sync(full: true);
     refreshHolidays();
+    refreshBankRates();
   }
 
   /// [full] = cocokkan juga data yang dihapus di server (tarik-untuk-refresh,
@@ -324,10 +363,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     String note = '',
     DateTime? at,
     String? accountId,
+    String? id,
   }) async {
     final now = DateTime.now();
     final t = Txn(
-      id: const Uuid().v4(),
+      id: id ?? const Uuid().v4(),
       type: type,
       amount: amount,
       category: category,
@@ -342,23 +382,27 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Ubah transaksi (mis. salah nominal).
-  Future<void> edit(Txn old,
-      {required TxType type,
-      required int amount,
-      required String category,
-      required String note,
-      required DateTime at,
-      String? accountId}) async {
-    await LocalDb.instance.upsert(old.copyWith(
-      type: type,
-      amount: amount,
-      category: category,
-      note: note,
-      occurredAt: at,
-      accountId: accountById(accountId)?.id,
-      updatedAt: DateTime.now(),
-      synced: false,
-    ));
+  Future<void> edit(
+    Txn old, {
+    required TxType type,
+    required int amount,
+    required String category,
+    required String note,
+    required DateTime at,
+    String? accountId,
+  }) async {
+    await LocalDb.instance.upsert(
+      old.copyWith(
+        type: type,
+        amount: amount,
+        category: category,
+        note: note,
+        occurredAt: at,
+        accountId: accountById(accountId)?.id,
+        updatedAt: DateTime.now(),
+        synced: false,
+      ),
+    );
     await _afterChange();
   }
 
@@ -369,7 +413,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> restore(Txn t) async {
     await LocalDb.instance.upsert(
-        t.copyWith(deleted: false, synced: false, updatedAt: DateTime.now()));
+      t.copyWith(deleted: false, synced: false, updatedAt: DateTime.now()),
+    );
     await _afterChange();
   }
 
@@ -381,12 +426,31 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------- Rekening ----------
 
-  Future<Account> addAccount(String name, String icon, int balance) async {
+  /// Jadwal baru/berubah berlaku mulai hari ini (bulan lalu tidak ditagih).
+  static AccountAuto _withStart(AccountAuto old, AccountAuto next) {
+    if (!next.active) return AccountAuto.none;
+    if (old.active && old.sameRules(next) && old.start.isNotEmpty) {
+      return next.copyWith(start: old.start);
+    }
+    final t = DateTime.now();
+    return next.copyWith(
+      start:
+          '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}',
+    );
+  }
+
+  Future<Account> addAccount(
+    String name,
+    String icon,
+    int balance, {
+    AccountAuto auto = AccountAuto.none,
+  }) async {
     final a = Account(
       id: const Uuid().v4(),
       name: name.trim(),
       icon: icon,
       opening: balance,
+      auto: _withStart(AccountAuto.none, auto),
       sort: accounts.length,
       updatedAt: DateTime.now(),
     );
@@ -396,9 +460,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return a;
   }
 
-  Future<void> updateAccount(Account a, {String? name, String? icon}) async {
-    await LocalDb.instance.upsertAccount(a.copyWith(
-        name: name?.trim(), icon: icon, updatedAt: DateTime.now(), synced: false));
+  Future<void> updateAccount(
+    Account a, {
+    String? name,
+    String? icon,
+    AccountAuto? auto,
+  }) async {
+    await LocalDb.instance.upsertAccount(
+      a.copyWith(
+        name: name?.trim(),
+        icon: icon,
+        auto: auto == null ? null : _withStart(a.auto, auto),
+        updatedAt: DateTime.now(),
+        synced: false,
+      ),
+    );
     await _afterChange();
   }
 
@@ -407,8 +483,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<int> setActualBalance(Account a, int actual) async {
     final diff = actual - (balances[a.id] ?? a.opening);
     if (diff != 0) {
-      await LocalDb.instance.upsertAccount(a.copyWith(
-          opening: a.opening + diff, updatedAt: DateTime.now(), synced: false));
+      await LocalDb.instance.upsertAccount(
+        a.copyWith(
+          opening: a.opening + diff,
+          updatedAt: DateTime.now(),
+          synced: false,
+        ),
+      );
       await _afterChange();
     }
     return diff;
@@ -419,29 +500,39 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> transfer(Account from, Account to, int amount) async {
     final now = DateTime.now();
     await LocalDb.instance.upsertAccount(
-        from.copyWith(opening: from.opening - amount, updatedAt: now, synced: false));
+      from.copyWith(
+        opening: from.opening - amount,
+        updatedAt: now,
+        synced: false,
+      ),
+    );
     await LocalDb.instance.upsertAccount(
-        to.copyWith(opening: to.opening + amount, updatedAt: now, synced: false));
+      to.copyWith(opening: to.opening + amount, updatedAt: now, synced: false),
+    );
     await _afterChange();
   }
 
   /// Hapus rekening. Transaksinya tetap ada, hanya tidak terikat rekening.
   Future<void> deleteAccount(Account a) async {
     await LocalDb.instance.upsertAccount(
-        a.copyWith(deleted: true, updatedAt: DateTime.now(), synced: false));
+      a.copyWith(deleted: true, updatedAt: DateTime.now(), synced: false),
+    );
     await _afterChange();
   }
 
   // ---------- Target ----------
 
   /// (rata-rata sisa uang per bulan, jumlah bulan dasar hitungan).
-  (int, int) get savingHabit => GoalPlan.savingHabit(
-      [for (final m in insights.lastMonths(7)) (m.income, m.expense)]);
+  (int, int) get savingHabit => GoalPlan.savingHabit([
+    for (final m in insights.lastMonths(7)) (m.income, m.expense),
+  ]);
 
   /// Dana terkumpul: saldo kantong tertaut, atau isian manual.
   int goalSaved(Goal g) {
     final acc = accountById(g.accountId);
-    return acc == null ? g.saved : (balances[acc.id] ?? 0).clamp(0, Goal.maxAmount);
+    return acc == null
+        ? g.saved
+        : (balances[acc.id] ?? 0).clamp(0, Goal.maxAmount);
   }
 
   GoalPlan planFor(Goal g) {
@@ -468,7 +559,52 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> deleteGoal(Goal g) => updateSettings(
-      settings.copyWith(goals: settings.goals.where((x) => x.id != g.id).toList()));
+    settings.copyWith(
+      goals: settings.goals.where((x) => x.id != g.id).toList(),
+    ),
+  );
+
+  // ---------- Cicilan & kewajiban ----------
+
+  Future<void> saveObligation(Obligation o) async {
+    final list = [...settings.obligations];
+    final i = list.indexWhere((x) => x.id == o.id);
+    if (i >= 0) {
+      list[i] = o;
+    } else if (list.length < Obligation.maxItems) {
+      list.add(o);
+    }
+    await updateSettings(settings.copyWith(obligations: list));
+    // Autodebet yang baru dinyalakan bisa langsung mencatat bulan ini.
+    if (await ObligationService.runDue() > 0) await _afterChange();
+  }
+
+  /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
+  Future<void> deleteObligation(Obligation o) => updateSettings(
+    settings.copyWith(
+      obligations: settings.obligations.where((x) => x.id != o.id).toList(),
+    ),
+  );
+
+  /// Tandai bulan [month] sudah dibayar (dicatat sebagai pengeluaran).
+  Future<Txn> payObligation(
+    Obligation o,
+    DateTime month, {
+    required int amount,
+    required DateTime at,
+    String? accountId,
+  }) async {
+    final t = ObligationService.payment(
+      o,
+      month,
+      amount: amount,
+      at: at,
+      accountId: accountById(accountId)?.id,
+    );
+    await LocalDb.instance.upsert(t);
+    await _afterChange();
+    return t;
+  }
 
   Future<void> setDefaultAccount(String? id) async {
     defaultAccountId = id;

@@ -1,5 +1,8 @@
 import 'holiday_service.dart';
+import 'bank_auto_service.dart';
+import 'obligation_service.dart';
 import 'salary_service.dart';
+
 import 'dart:convert';
 import 'dart:async';
 
@@ -61,8 +64,10 @@ class WidgetService {
     final settings = await SettingsStore.load();
     final loggedIn = await SyncService.isLoggedIn;
     final now = DateTime.now();
-    final tx = await LocalDb.instance
-        .between(DateTime(now.year, now.month - 3), nextMonth(now));
+    final tx = await LocalDb.instance.between(
+      DateTime(now.year, now.month - 3),
+      nextMonth(now),
+    );
     final ins = Insights(tx, settings, now: now);
     final hide = settings.widgetPrivacy;
     String money(int v) => hide ? 'Rp •••' : rpShort(v);
@@ -76,7 +81,7 @@ class WidgetService {
         : 'Saldo ${money(total)}  ·  ${accounts.map((a) => '${a.name} ${money(bal[a.id] ?? 0)}').join('  ·  ')}';
     final defAcc = await SettingsStore.defaultAccount();
     final accJson = jsonEncode([
-      for (final a in accounts) {'id': a.id, 'name': a.name}
+      for (final a in accounts) {'id': a.id, 'name': a.name},
     ]);
 
     final data = <String, String>{
@@ -91,8 +96,8 @@ class WidgetService {
       'safe_daily': ins.safeDaily > 0
           ? 'Batas aman ${money(ins.safeDaily)}'
           : (settings.monthlyBudget == 0 && ins.monthIncome == 0
-              ? 'Atur budget di app'
-              : 'Batas hari ini habis'),
+                ? 'Atur budget di app'
+                : 'Batas hari ini habis'),
       'progress': '${(ins.todayProgress * 100).clamp(0, 100).round()}',
       'over': ins.todayProgress > 1 ? 'true' : 'false',
     };
@@ -120,9 +125,9 @@ class WidgetService {
     final today = _ymd(now);
     if (prefs.getString('w_sched') != today) {
       try {
-        await HomeWidget.scheduleWidgetUpdates(
-            [DateTime(now.year, now.month, now.day + 1, 0, 1)],
-            androidName: androidProvider);
+        await HomeWidget.scheduleWidgetUpdates([
+          DateTime(now.year, now.month, now.day + 1, 0, 1),
+        ], androidName: androidProvider);
         await prefs.setString('w_sched', today);
       } catch (_) {}
     }
@@ -131,13 +136,22 @@ class WidgetService {
   /// Bersihkan semua angka di shortcut (dipakai saat logout).
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    for (final k in prefs.getKeys().where((k) => k.startsWith('wcache_')).toList()) {
+    for (final k
+        in prefs.getKeys().where((k) => k.startsWith('wcache_')).toList()) {
       await prefs.remove(k);
     }
     for (final k in [
-      'today_spent', 'safe_daily', 'progress', 'over', 'last_action',
-      'last_action_at', 'last_action_until', 'data_date', 'balance_line',
-      'accounts_json', 'default_account',
+      'today_spent',
+      'safe_daily',
+      'progress',
+      'over',
+      'last_action',
+      'last_action_at',
+      'last_action_until',
+      'data_date',
+      'balance_line',
+      'accounts_json',
+      'default_account',
     ]) {
       await HomeWidget.saveWidgetData<String>(k, null);
     }
@@ -173,9 +187,9 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       final accountId = accParam == null
           ? null
           : (await LocalDb.instance.accounts())
-              .where((a) => a.id == accParam)
-              .map((a) => a.id)
-              .firstOrNull;
+                .where((a) => a.id == accParam)
+                .map((a) => a.id)
+                .firstOrNull;
       var note = (uri.queryParameters['note'] ?? '').trim();
       if (note.length > 60) note = note.substring(0, 60);
       if (type == null ||
@@ -188,35 +202,41 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       if (Env.hasSupabase && !await SyncService.isLoggedIn) return;
 
       final id = const Uuid().v4();
-      await LocalDb.instance.upsert(Txn(
-        id: id,
-        type: type,
-        amount: amount,
-        category: cat,
-        note: note,
-        occurredAt: now,
-        updatedAt: now,
-        accountId: accountId,
-      ));
+      await LocalDb.instance.upsert(
+        Txn(
+          id: id,
+          type: type,
+          amount: amount,
+          category: cat,
+          note: note,
+          occurredAt: now,
+          updatedAt: now,
+          accountId: accountId,
+        ),
+      );
       await prefs.setString('w_last_tx', id);
       await prefs.setInt('w_last_tx_at', now.millisecondsSinceEpoch);
       final c = categoryOf(cat);
       await WidgetService.refreshNow(
-          lastAction:
-              'Tersimpan: ${c.name} ${type == TxType.income ? '+' : '−'}${rp(amount)}');
+        lastAction:
+            'Tersimpan: ${c.name} ${type == TxType.income ? '+' : '−'}${rp(amount)}',
+      );
       break;
 
     case 'undo':
       final id = prefs.getString('w_last_tx');
       final at = prefs.getInt('w_last_tx_at') ?? 0;
       if (id == null ||
-          now.millisecondsSinceEpoch - at > WidgetService.undoWindow.inMilliseconds) {
+          now.millisecondsSinceEpoch - at >
+              WidgetService.undoWindow.inMilliseconds) {
         return;
       }
       await LocalDb.instance.softDelete(id);
       await prefs.remove('w_last_tx');
       await prefs.remove('w_last_tx_at');
-      await WidgetService.refreshNow(lastAction: '↺ Catatan terakhir dibatalkan');
+      await WidgetService.refreshNow(
+        lastAction: '↺ Catatan terakhir dibatalkan',
+      );
       break;
 
     case 'sync':
@@ -224,8 +244,10 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
 
     case 'daily': // WorkManager, sekali sehari: gaji otomatis
       await HolidayService.refreshIfStale();
-      await SalaryService.runDue(
-          userKey: await SettingsStore.syncEmail() ?? 'local', now: now);
+      final user = await SettingsStore.syncEmail() ?? 'local';
+      await SalaryService.runDue(userKey: user, now: now);
+      await BankAutoService.runDue(userKey: user, now: now);
+      await ObligationService.runDue(now: now);
       break;
 
     default:

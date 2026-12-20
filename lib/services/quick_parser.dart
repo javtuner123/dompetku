@@ -11,17 +11,19 @@ class QuickParse {
   /// memilih jenis secara manual.
   final String expenseCategory;
   final String incomeCategory;
+
   /// Rekening yang disebut di kalimat (mis. "kopi 25rb gopay"), atau null.
   final String? accountId;
-  const QuickParse(
-      {this.amount,
-      required this.type,
-      required this.category,
-      required this.note,
-      required this.expenseCategory,
-      required this.incomeCategory,
-      this.accountId,
-      this.typeDetected = false});
+  const QuickParse({
+    this.amount,
+    required this.type,
+    required this.category,
+    required this.note,
+    required this.expenseCategory,
+    required this.incomeCategory,
+    this.accountId,
+    this.typeDetected = false,
+  });
 
   String categoryFor(TxType t) =>
       t == TxType.income ? incomeCategory : expenseCategory;
@@ -43,77 +45,265 @@ class QuickParser {
       'cuci motor', 'cuci mobil', 'ban', 'transport',
       // kendaraan & perawatannya
       'kendaraan', 'mobil', 'motor', 'sepeda motor', 'sepeda', 'servis',
-      'service', 'servis kendaraan', 'service kendaraan', 'tune up', 'turun mesin',
+      'service',
+      'servis kendaraan',
+      'service kendaraan',
+      'tune up',
+      'turun mesin',
       'sparepart', 'spare part', 'onderdil', 'aki', 'kampas rem', 'rem',
       'tambal ban', 'ganti ban', 'velg', 'helm', 'spion', 'stnk', 'pajak motor',
       'pajak mobil', 'pajak kendaraan', 'perpanjang sim', 'bikin sim', 'tilang',
       'derek', 'cuci kendaraan', 'steam motor', 'salon mobil',
     ],
     'makan': [
-      'makan', 'sarapan', 'makan siang', 'makan malam', 'nasi', 'ayam',
-      'bakso', 'mie', 'mi ayam', 'soto', 'warteg', 'padang', 'gofood',
-      'grabfood', 'shopeefood', 'resto', 'restoran', 'lunch', 'dinner',
-      'breakfast', 'sate', 'pecel', 'martabak', 'pizza', 'burger', 'mcd',
-      'kfc', 'katering', 'catering', 'lauk', 'sayur', 'beras', 'telur',
-      'buah', 'seafood', 'geprek', 'nasgor', 'nasi goreng', 'rendang',
+      'makan',
+      'sarapan',
+      'makan siang',
+      'makan malam',
+      'nasi',
+      'ayam',
+      'bakso',
+      'mie',
+      'mi ayam',
+      'soto',
+      'warteg',
+      'padang',
+      'gofood',
+      'grabfood',
+      'shopeefood',
+      'resto',
+      'restoran',
+      'lunch',
+      'dinner',
+      'breakfast',
+      'sate',
+      'pecel',
+      'martabak',
+      'pizza',
+      'burger',
+      'mcd',
+      'kfc',
+      'katering',
+      'catering',
+      'lauk',
+      'sayur',
+      'beras',
+      'telur',
+      'buah',
+      'seafood',
+      'geprek',
+      'nasgor',
+      'nasi goreng',
+      'rendang',
     ],
     'kopi': [
-      'kopi', 'coffee', 'starbucks', 'janji jiwa', 'kopi kenangan', 'latte',
-      'boba', 'es teh', 'teh', 'jajan', 'snack', 'cemilan', 'camilan',
-      'gorengan', 'roti', 'kue', 'es krim', 'chatime', 'mixue', 'minum',
+      'kopi',
+      'coffee',
+      'starbucks',
+      'janji jiwa',
+      'kopi kenangan',
+      'latte',
+      'boba',
+      'es teh',
+      'teh',
+      'jajan',
+      'snack',
+      'cemilan',
+      'camilan',
+      'gorengan',
+      'roti',
+      'kue',
+      'es krim',
+      'chatime',
+      'mixue',
+      'minum',
     ],
     'belanja': [
-      'belanja', 'shopee', 'tokopedia', 'lazada', 'tiktok shop', 'blibli',
-      'indomaret', 'alfamart', 'supermarket', 'minimarket', 'baju', 'kaos',
-      'celana', 'sepatu', 'sandal', 'tas', 'jaket', 'skincare', 'kosmetik',
-      'makeup', 'sabun', 'sampo', 'shampo', 'odol', 'detergen', 'tisu',
-      'perabot', 'elektronik', 'charger', 'casing', 'headset',
+      'belanja',
+      'shopee',
+      'tokopedia',
+      'lazada',
+      'tiktok shop',
+      'blibli',
+      'indomaret',
+      'alfamart',
+      'supermarket',
+      'minimarket',
+      'baju',
+      'kaos',
+      'celana',
+      'sepatu',
+      'sandal',
+      'tas',
+      'jaket',
+      'skincare',
+      'kosmetik',
+      'makeup',
+      'sabun',
+      'sampo',
+      'shampo',
+      'odol',
+      'detergen',
+      'tisu',
+      'perabot',
+      'elektronik',
+      'charger',
+      'casing',
+      'headset',
     ],
     'tagihan': [
-      'listrik', 'pln', 'token listrik', 'token', 'pdam', 'air pdam', 'wifi',
-      'internet', 'indihome', 'pulsa', 'kuota', 'paket data', 'bpjs',
-      'cicilan', 'kredit', 'angsuran', 'paylater', 'kos', 'kost', 'sewa',
-      'kontrakan', 'asuransi', 'pajak', 'iuran', 'gas', 'elpiji', 'lpg',
-      'galon', 'tagihan', 'laundry',
+      'listrik',
+      'pln',
+      'token listrik',
+      'token',
+      'pdam',
+      'air pdam',
+      'wifi',
+      'internet',
+      'indihome',
+      'pulsa',
+      'kuota',
+      'paket data',
+      'bpjs',
+      'cicilan',
+      'kredit',
+      'angsuran',
+      'paylater',
+      'kos',
+      'kost',
+      'sewa',
+      'kontrakan',
+      'asuransi',
+      'pajak',
+      'iuran',
+      'gas',
+      'elpiji',
+      'lpg',
+      'galon',
+      'tagihan',
+      'laundry',
     ],
     'hiburan': [
-      'nonton', 'bioskop', 'cgv', 'xxi', 'netflix', 'spotify',
-      'youtube premium', 'disney', 'game', 'top up', 'topup', 'steam',
-      'konser', 'karaoke', 'liburan', 'wisata', 'hotel', 'staycation',
-      'nongkrong', 'main', 'hiburan',
+      'nonton',
+      'bioskop',
+      'cgv',
+      'xxi',
+      'netflix',
+      'spotify',
+      'youtube premium',
+      'disney',
+      'game',
+      'top up',
+      'topup',
+      'steam',
+      'konser',
+      'karaoke',
+      'liburan',
+      'wisata',
+      'hotel',
+      'staycation',
+      'nongkrong',
+      'main',
+      'hiburan',
     ],
     'kesehatan': [
-      'obat', 'apotek', 'apotik', 'dokter', 'rumah sakit', 'klinik',
-      'vitamin', 'periksa', 'dokter gigi', 'cek darah', 'lab', 'masker',
-      'gym', 'fitness', 'kesehatan',
+      'obat',
+      'apotek',
+      'apotik',
+      'dokter',
+      'rumah sakit',
+      'klinik',
+      'vitamin',
+      'periksa',
+      'dokter gigi',
+      'cek darah',
+      'lab',
+      'masker',
+      'gym',
+      'fitness',
+      'kesehatan',
     ],
     'pendidikan': [
-      'buku', 'kursus', 'les', 'kuliah', 'spp', 'sekolah', 'ukt', 'seminar',
-      'kelas', 'udemy', 'course', 'fotokopi', 'print', 'alat tulis',
+      'buku',
+      'kursus',
+      'les',
+      'kuliah',
+      'spp',
+      'sekolah',
+      'ukt',
+      'seminar',
+      'kelas',
+      'udemy',
+      'course',
+      'fotokopi',
+      'print',
+      'alat tulis',
       'pendidikan',
     ],
     'keluarga': [
-      'orang tua', 'ortu', 'ibu', 'bapak', 'ayah', 'mama', 'papa', 'adik',
-      'kakak', 'anak', 'istri', 'suami', 'keluarga', 'kado', 'hadiah',
-      'sumbangan', 'zakat', 'sedekah', 'infaq', 'infak', 'kondangan',
-      'amplop', 'arisan', 'donasi',
+      'orang tua',
+      'ortu',
+      'ibu',
+      'bapak',
+      'ayah',
+      'mama',
+      'papa',
+      'adik',
+      'kakak',
+      'anak',
+      'istri',
+      'suami',
+      'keluarga',
+      'kado',
+      'hadiah',
+      'sumbangan',
+      'zakat',
+      'sedekah',
+      'infaq',
+      'infak',
+      'kondangan',
+      'amplop',
+      'arisan',
+      'donasi',
     ],
   };
 
   static const incomeKeywords = <String, List<String>>{
     'gaji': ['gaji', 'gajian', 'salary', 'thr', 'upah'],
     'freelance': [
-      'freelance', 'proyek', 'project', 'fee', 'honor', 'klien', 'client',
-      'job', 'side job', 'ngajar',
+      'freelance',
+      'proyek',
+      'project',
+      'fee',
+      'honor',
+      'klien',
+      'client',
+      'job',
+      'side job',
+      'ngajar',
     ],
     'bonus': ['bonus', 'insentif', 'komisi', 'reward'],
     'investasi': [
-      'dividen', 'bunga', 'investasi', 'saham', 'reksadana', 'profit',
-      'cuan', 'untung', 'crypto', 'kripto',
+      'dividen',
+      'bunga',
+      'investasi',
+      'saham',
+      'reksadana',
+      'profit',
+      'cuan',
+      'untung',
+      'crypto',
+      'kripto',
     ],
     'masuk_lain': [
-      'refund', 'cashback', 'jual', 'jualan', 'penjualan', 'pemasukan',
-      'kembalian', 'pinjaman masuk',
+      'refund',
+      'cashback',
+      'jual',
+      'jualan',
+      'penjualan',
+      'pemasukan',
+      'kembalian',
+      'pinjaman masuk',
     ],
   };
 
@@ -121,41 +311,73 @@ class QuickParser {
   /// pemasukan ("bonus kasih orang" = pengeluaran). Nilai = kategori cadangan
   /// bila tidak ada kata benda lain yang cocok ('' = lainnya).
   static const expenseVerbs = <String, String>{
-    'kasih': 'keluarga', 'ngasih': 'keluarga', 'kasih ke': 'keluarga',
-    'memberi': 'keluarga', 'beri': 'keluarga', 'kasi': 'keluarga',
-    'sumbang': 'keluarga', 'nyumbang': 'keluarga', 'traktir': 'makan',
-    'nraktir': 'makan', 'bayar': '', 'bayarin': '', 'beli': '', 'beliin': '',
-    'transfer ke': '', 'tf ke': '', 'kirim ke': '', 'keluar': '', 'pinjamkan': '',
-    'minjemin': '', 'top up ke': '',
+    'kasih': 'keluarga',
+    'ngasih': 'keluarga',
+    'kasih ke': 'keluarga',
+    'memberi': 'keluarga',
+    'beri': 'keluarga',
+    'kasi': 'keluarga',
+    'sumbang': 'keluarga',
+    'nyumbang': 'keluarga',
+    'traktir': 'makan',
+    'nraktir': 'makan',
+    'bayar': '',
+    'bayarin': '',
+    'beli': '',
+    'beliin': '',
+    'transfer ke': '',
+    'tf ke': '',
+    'kirim ke': '',
+    'keluar': '',
+    'pinjamkan': '',
+    'minjemin': '',
+    'top up ke': '',
   };
 
   /// Kata kerja "menerima" -> pemasukan.
   static const incomeVerbs = <String>[
-    'dapat', 'dapet', 'terima', 'diterima', 'nerima', 'dikasih', 'dikasi',
-    'diberi', 'dikirim', 'ditransfer', 'transfer masuk', 'tf masuk', 'cair',
-    'dibayar', 'dibayarin', 'ditraktir',
+    'dapat',
+    'dapet',
+    'terima',
+    'diterima',
+    'nerima',
+    'dikasih',
+    'dikasi',
+    'diberi',
+    'dikirim',
+    'ditransfer',
+    'transfer masuk',
+    'tf masuk',
+    'cair',
+    'dibayar',
+    'dibayarin',
+    'ditraktir',
   ];
 
   // angka (+ desimal/pemisah ribuan) diikuti satuan opsional
   static final _amountRe = RegExp(
-      r'(rp\.?\s*)?(\d+(?:[.,]\d+)*)\s*(ribu|rb|k|juta|jt|miliar|m)?(?![a-z])',
-      caseSensitive: false);
+    r'(rp\.?\s*)?(\d+(?:[.,]\d+)*)\s*(ribu|rb|k|juta|jt|miliar|m)?(?![a-z])',
+    caseSensitive: false,
+  );
 
   /// [accounts]: (id, nama) rekening milik user, untuk dikenali di kalimat.
-  static QuickParse parse(String input,
-      {TxType defaultType = TxType.expense,
-      List<(String, String)> accounts = const []}) {
-    var text = input.trim();
+  static QuickParse parse(
+    String input, {
+    TxType defaultType = TxType.expense,
+    List<(String, String)> accounts = const [],
+  }) {
+    var text = SpokenText.normalize(input.trim());
 
     // ---- Rekening: nama terpanjang yang muncul sebagai kata utuh ----
     String? accountId;
-    final byLen = [...accounts]..sort((a, b) => b.$2.length.compareTo(a.$2.length));
+    final byLen = [...accounts]
+      ..sort((a, b) => b.$2.length.compareTo(a.$2.length));
     for (final (id, name) in byLen) {
       final n = name.trim().toLowerCase();
       if (n.isEmpty) continue;
       final m = RegExp(
-              '(?:\\b(?:pakai|pake|via|dari|lewat|ke|di)\\s+)?(?<![a-z0-9])${RegExp.escape(n)}(?![a-z0-9])')
-          .firstMatch(text.toLowerCase());
+        '(?:\\b(?:pakai|pake|via|dari|lewat|ke|di)\\s+)?(?<![a-z0-9])${RegExp.escape(n)}(?![a-z0-9])',
+      ).firstMatch(text.toLowerCase());
       if (m == null) continue;
       accountId = id;
       text = '${text.substring(0, m.start)} ${text.substring(m.end)}'.trim();
@@ -184,7 +406,9 @@ class QuickParser {
         }
       }
     }
-    if (amount != null && (amount <= 0 || amount > 1000000000000)) amount = null;
+    if (amount != null && (amount <= 0 || amount > 1000000000000)) {
+      amount = null;
+    }
 
     // ---- Tipe & kategori ----
     var type = defaultType;
@@ -198,7 +422,9 @@ class QuickParser {
     }
     final inc = _match(lower, incomeKeywords);
     final exp = _match(lower, expenseKeywords);
-    final ev = _match(lower, {for (final e in expenseVerbs.keys) e: [e]});
+    final ev = _match(lower, {
+      for (final e in expenseVerbs.keys) e: [e],
+    });
     final iv = _match(lower, {'v': incomeVerbs});
     if (!typeDetected) {
       TxType? t;
@@ -219,8 +445,7 @@ class QuickParser {
       }
     }
     final verbCat = ev == null ? '' : expenseVerbs[ev.key]!;
-    final expenseCategory =
-        exp?.key ?? (verbCat.isEmpty ? 'lainnya' : verbCat);
+    final expenseCategory = exp?.key ?? (verbCat.isEmpty ? 'lainnya' : verbCat);
     final incomeCategory = inc?.key ?? 'masuk_lain';
     final category = type == TxType.income ? incomeCategory : expenseCategory;
 
@@ -239,14 +464,35 @@ class QuickParser {
     if (note.length > 60) note = note.substring(0, 60);
 
     return QuickParse(
-        amount: amount,
-        type: type,
-        category: category,
-        note: note,
-        expenseCategory: expenseCategory,
-        incomeCategory: incomeCategory,
-        accountId: accountId,
-        typeDetected: typeDetected);
+      amount: amount,
+      type: type,
+      category: category,
+      note: note,
+      expenseCategory: expenseCategory,
+      incomeCategory: incomeCategory,
+      accountId: accountId,
+      typeDetected: typeDetected,
+    );
+  }
+
+  /// Beberapa transaksi dalam satu kalimat (mis. dari voice note):
+  /// "kopi 20 ribu terus dapat bonus 500 ribu" -> 2 transaksi.
+  /// Potongan tanpa nominal digabung ke tetangganya, jadi
+  /// "makan sama teman 50 ribu" tetap 1 transaksi.
+  static List<QuickParse> parseMany(
+    String input, {
+    TxType defaultType = TxType.expense,
+    List<(String, String)> accounts = const [],
+  }) {
+    final pieces = SpokenText.split(
+      SpokenText.normalize(input.trim()),
+      (t) =>
+          parse(t, defaultType: defaultType, accounts: accounts).amount != null,
+    );
+    return [
+      for (final p in pieces)
+        parse(p, defaultType: defaultType, accounts: accounts),
+    ];
   }
 
   static int? _value(String num, String? unit) {
@@ -275,11 +521,14 @@ class QuickParser {
   }
 
   static ({String key, int pos})? _match(
-      String lower, Map<String, List<String>> dict) {
+    String lower,
+    Map<String, List<String>> dict,
+  ) {
     ({String key, int pos, int len})? best;
     for (final e in dict.entries) {
       for (final kw in e.value) {
-        final m = RegExp('(?<![a-z])${RegExp.escape(kw)}(?![a-z])').firstMatch(lower);
+        final m = RegExp('(?<![a-z])${RegExp.escape(kw)}(?![a-z])')
+            .firstMatch(lower);
         if (m == null) continue;
         // paling awal menang; jika sama, kata kunci terpanjang (lebih spesifik)
         if (best == null ||
@@ -290,5 +539,200 @@ class QuickParser {
       }
     }
     return best == null ? null : (key: best.key, pos: best.pos);
+  }
+}
+
+/// Merapikan teks hasil ucapan: angka yang dieja ("dua puluh lima ribu",
+/// "satu setengah juta", "1 juta 500 ribu") menjadi digit, dan memecah
+/// kalimat berisi beberapa transaksi.
+///
+/// PENTING: logika yang sama ada di android/.../SpokenText.kt (shortcut).
+class SpokenText {
+  static const _digits = <String, int>{
+    'nol': 0,
+    'satu': 1,
+    'dua': 2,
+    'tiga': 3,
+    'empat': 4,
+    'lima': 5,
+    'enam': 6,
+    'tujuh': 7,
+    'delapan': 8,
+    'sembilan': 9,
+  };
+  static const _big = <String, int>{
+    'ribu': 1000,
+    'juta': 1000000,
+    'miliar': 1000000000,
+    'milyar': 1000000000,
+  };
+  static const _words = {
+    ..._digitsKeys,
+    'sepuluh',
+    'sebelas',
+    'belas',
+    'puluh',
+    'ratus',
+    'seratus',
+    'seribu',
+    'sejuta',
+    'setengah',
+    'ribu',
+    'juta',
+    'miliar',
+    'milyar',
+  };
+  static const _digitsKeys = {
+    'nol',
+    'satu',
+    'dua',
+    'tiga',
+    'empat',
+    'lima',
+    'enam',
+    'tujuh',
+    'delapan',
+    'sembilan',
+  };
+  static final _numTok = RegExp(r'^\d+(?:[.,]\d+)?$');
+
+  static String normalize(String input) {
+    if (input.isEmpty) return input;
+    final toks = RegExp(r'\S+').allMatches(input).toList();
+    final out = StringBuffer();
+    var last = 0;
+    var i = 0;
+    while (i < toks.length) {
+      // runtun token angka berurutan
+      var j = i;
+      while (j < toks.length && _isNumTok(toks, j)) {
+        j++;
+      }
+      if (j > i) {
+        final run = [
+          for (var k = i; k < j; k++) toks[k].group(0)!.toLowerCase(),
+        ];
+        final hasWord = run.any(
+          (t) => _words.contains(t) && !_big.containsKey(t),
+        );
+        final bigCount = run.where(_big.containsKey).length;
+        final v = (hasWord || bigCount >= 2) ? _value(run) : null;
+        if (v != null) {
+          out.write(input.substring(last, toks[i].start));
+          out.write(v.toString());
+          last = toks[j - 1].end;
+        }
+        i = j;
+      } else {
+        i++;
+      }
+    }
+    out.write(input.substring(last));
+    return out
+        .toString()
+        .replaceAll(RegExp(r'\s*\brupiah\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static bool _isNumTok(List<RegExpMatch> toks, int j) {
+    final t = toks[j].group(0)!.toLowerCase();
+    if (t == 'setengah') {
+      // hanya angka bila diikuti ribu/juta/miliar ("setengah juta")
+      return j + 1 < toks.length &&
+          _big.containsKey(toks[j + 1].group(0)!.toLowerCase());
+    }
+    if (_words.contains(t)) return true;
+    // angka polos ikut runtun bila bersebelahan dengan kata angka
+    if (_numTok.hasMatch(t)) {
+      bool word(int k) =>
+          k >= 0 &&
+          k < toks.length &&
+          _words.contains(toks[k].group(0)!.toLowerCase());
+      return word(j - 1) || word(j + 1);
+    }
+    return false;
+  }
+
+  /// Nilai runtun kata angka; null bila tidak masuk akal.
+  static int? _value(List<String> run) {
+    double total = 0, group = 0, small = 0;
+    for (final t in run) {
+      final d = _digits[t];
+      if (d != null) {
+        small += d;
+      } else if (_numTok.hasMatch(t)) {
+        final v =
+            t.contains(',') ||
+                (t.contains('.') && t.split('.').last.length != 3)
+            ? double.tryParse(t.replaceAll(',', '.'))
+            : double.tryParse(t.replaceAll(RegExp(r'[.,]'), ''));
+        if (v == null) return null;
+        small += v;
+      } else if (t == 'sepuluh') {
+        small += 10;
+      } else if (t == 'sebelas') {
+        small += 11;
+      } else if (t == 'belas') {
+        small += 10;
+      } else if (t == 'puluh') {
+        small = (small == 0 ? 1 : small) * 10;
+      } else if (t == 'seratus') {
+        group += 100;
+      } else if (t == 'ratus') {
+        group += (small == 0 ? 1 : small) * 100;
+        small = 0;
+      } else if (t == 'setengah') {
+        small += 0.5;
+      } else if (t == 'seribu') {
+        total += 1000;
+      } else if (t == 'sejuta') {
+        total += 1000000;
+      } else if (_big.containsKey(t)) {
+        final g = group + small;
+        total += (g == 0 ? 1 : g) * _big[t]!;
+        group = 0;
+        small = 0;
+      }
+    }
+    final v = (total + group + small).round();
+    return v > 0 ? v : null;
+  }
+
+  static final _sep = RegExp(
+    r'\s*(?:,(?!\d)|;|\b(?:dan|terus|trus|lalu|sama|kemudian|habis itu|abis itu|plus|serta)\b)\s*',
+    caseSensitive: false,
+  );
+
+  /// Memecah kalimat; [hasAmount] menilai apakah potongan punya nominal.
+  static List<String> split(String text, bool Function(String) hasAmount) {
+    final parts = <String>[];
+    final seps = <String>[];
+    var last = 0;
+    for (final m in _sep.allMatches(text)) {
+      parts.add(text.substring(last, m.start));
+      seps.add(m.group(0)!);
+      last = m.end;
+    }
+    parts.add(text.substring(last));
+    if (parts.length == 1) return [text.trim()];
+
+    // gabungkan potongan tanpa nominal ke potongan berikutnya (atau sebelumnya)
+    final out = <String>[];
+    var pending = '';
+    for (var k = 0; k < parts.length; k++) {
+      final cur = pending + parts[k];
+      if (hasAmount(cur) || k == parts.length - 1) {
+        if (!hasAmount(cur) && out.isNotEmpty) {
+          out[out.length - 1] = out.last + seps[k - 1] + cur;
+        } else {
+          out.add(cur);
+        }
+        pending = '';
+      } else {
+        pending = cur + seps[k];
+      }
+    }
+    return [for (final p in out) p.trim()]..removeWhere((p) => p.isEmpty);
   }
 }
