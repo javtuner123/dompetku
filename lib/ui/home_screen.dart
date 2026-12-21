@@ -23,7 +23,9 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = context.watch<AppState>();
     final ins = st.insights;
-    final recent = st.txns.take(6).toList();
+    final recent = st.recentLimit == 0
+        ? st.txns
+        : st.txns.take(st.recentLimit).toList();
     final advice = ins.recommendations();
     final hour = DateTime.now().hour;
     final greet = hour < 11
@@ -208,10 +210,37 @@ class HomeScreen extends StatelessWidget {
 
           SectionTitle('Transaksi terakhir',
               action: recent.isEmpty ? null : 'Audit →', onAction: () => goTo(1)),
+          if (st.txns.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
+              child: Row(children: [
+                Text('Tampilkan', style: T.label(12)),
+                const SizedBox(width: 8),
+                for (final n in AppState.recentLimits) ...[
+                  GestureDetector(
+                    onTap: () => st.setRecentLimit(n),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: st.recentLimit == n ? C.lime : C.surface2,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(n == 0 ? 'Semua' : '$n',
+                          style: T.label(12.5,
+                              color: st.recentLimit == n ? Colors.black : C.text)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ]),
+            ),
           if (recent.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-              child: Text('Ketuk transaksi untuk mengubah atau menghapus',
+              child: Text(
+                  st.recentLimit == 0
+                      ? '${st.txns.length} transaksi · ketuk untuk mengubah atau menghapus'
+                      : 'Ketuk transaksi untuk mengubah atau menghapus',
                   style: T.label(11.5, color: C.faint)),
             ),
           Bento(
@@ -277,9 +306,13 @@ class _Hero extends StatelessWidget {
           const SizedBox(height: 8),
           CountUp(ins.spendable,
               style: T.display(40, color: Colors.black, weight: FontWeight.w700)),
-          if (cap == 0) ...[
+          if (ins.hasAccounts) ...[
+            const SizedBox(height: 4),
+            Text('Saldo semua rekening + transaksi tanpa rekening',
+                style: T.body(12.5, color: Colors.black.withValues(alpha: 0.7))),
+          ] else if (cap == 0) ...[
             const SizedBox(height: 6),
-            Text('Catat pemasukan atau atur budget agar sisa uang terhitung.',
+            Text('Catat pemasukan, tambah rekening, atau atur budget agar sisa uang terhitung.',
                 style: T.body(12.5, color: Colors.black.withValues(alpha: 0.7))),
           ],
           const SizedBox(height: 16),

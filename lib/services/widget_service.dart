@@ -68,13 +68,13 @@ class WidgetService {
       DateTime(now.year, now.month - 3),
       nextMonth(now),
     );
-    final ins = Insights(tx, settings, now: now);
     final hide = settings.widgetPrivacy;
-    String money(int v) => hide ? 'Rp •••' : rpShort(v);
+    String money(int v) => hide ? 'Rp •••' : rp(v);
 
     // Saldo rekening untuk shortcut & pop-up input.
     final accounts = await LocalDb.instance.accounts();
     final bal = computeBalances(accounts, await LocalDb.instance.all());
+    final ins = Insights(tx, settings, now: now, balances: bal);
     final total = bal.values.fold<int>(0, (a, b) => a + b);
     final balanceLine = accounts.isEmpty
         ? ''

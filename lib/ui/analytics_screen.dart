@@ -230,7 +230,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             interval: top / 4,
             getTitlesWidget: (v, meta) => SideTitleWidget(
               meta: meta,
-              child: Text(rpShort(v).replaceFirst('Rp ', ''), style: T.label(10, color: C.faint)),
+              child: Text(rpAxis(v).replaceFirst('Rp ', ''), style: T.label(10, color: C.faint)),
             ),
           ),
         ),
@@ -374,7 +374,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             interval: top / 4,
             getTitlesWidget: (v, meta) => SideTitleWidget(
               meta: meta,
-              child: Text(rpShort(v).replaceFirst('Rp ', ''), style: T.label(10, color: C.faint)),
+              child: Text(rpAxis(v).replaceFirst('Rp ', ''), style: T.label(10, color: C.faint)),
             ),
           ),
         ),

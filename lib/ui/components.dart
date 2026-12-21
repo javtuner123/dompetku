@@ -335,7 +335,11 @@ class CountUp extends StatelessWidget {
         tween: Tween(begin: 0, end: value.toDouble()),
         duration: const Duration(milliseconds: 900),
         curve: Curves.easeOutExpo,
-        builder: (_, v, _) => Text(format(v), style: style),
+        builder: (_, v, _) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(format(v), style: style),
+        ),
       );
 }
 

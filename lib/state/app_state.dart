@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/env.dart';
@@ -31,6 +32,17 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Saldo per rekening (id -> rupiah), dihitung dari transaksi.
   Map<String, int> balances = {};
   ObligationSummary obligations = ObligationSummary(const []);
+
+  /// Jumlah transaksi terakhir di Beranda: 5, 10, 15, atau 0 (= semua).
+  int recentLimit = 5;
+  static const recentLimits = [5, 10, 15, 0];
+
+  Future<void> setRecentLimit(int n) async {
+    if (!recentLimits.contains(n)) return;
+    recentLimit = n;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setInt('recent_limit', n);
+  }
   int get totalBalance => balances.values.fold(0, (a, b) => a + b);
 
   /// Rekening yang dipilih otomatis saat mencatat (pengaturan HP ini).
@@ -248,6 +260,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (requiresLogin) Future.microtask(sync);
     }
     txns = await LocalDb.instance.all();
+    final rl = (await SharedPreferences.getInstance()).getInt('recent_limit');
+    if (rl != null && recentLimits.contains(rl)) recentLimit = rl;
     accounts = await LocalDb.instance.accounts();
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
@@ -262,7 +276,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       settings.obligations,
       txns.map((t) => t.id),
     );
-    insights = Insights(txns, settings, obligations: obligations);
+    insights = Insights(
+      txns,
+      settings,
+      obligations: obligations,
+      balances: balances,
+    );
     notifyListeners();
   }
 

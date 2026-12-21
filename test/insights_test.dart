@@ -72,9 +72,12 @@ void main() {
     expect(ins.recommendations().any((a) => a.title.contains('dana darurat')), isTrue);
   });
 
-  test('format rupiah ringkas', () {
-    expect(rpShort(1250000), 'Rp 1,3jt');
-    expect(rpShort(45000), 'Rp 45rb');
-    expect(rpShort(900), 'Rp 900');
+  test('nominal tampil eksak; ringkas hanya untuk sumbu grafik', () {
+    expect(rpShort(1250000), 'Rp 1.250.000');
+    expect(rpShort(1361500), 'Rp 1.361.500');
+    expect(rpShort(-261000), '-Rp 261.000');
+    expect(rpAxis(1250000), 'Rp 1,3jt');
+    expect(rpAxis(45000), 'Rp 45rb');
+    expect(rpAxis(900), 'Rp 900');
   });
 }

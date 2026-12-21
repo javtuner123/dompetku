@@ -308,7 +308,11 @@ class _Stat extends StatelessWidget {
     children: [
       Text(label, style: T.label(11.5)),
       const SizedBox(height: 4),
-      Text(value, style: T.display(17, color: color)),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(value, style: T.display(17, color: color)),
+      ),
     ],
   );
 }

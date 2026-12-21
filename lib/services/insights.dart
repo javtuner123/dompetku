@@ -26,8 +26,15 @@ class DayAudit {
   final DayVerdict verdict;
   final bool anomaly; // jauh di atas kebiasaan
   final Category? topCategory;
+
+  /// Batas aman hari itu (dihitung dari sisa uang di awal hari), null untuk
+  /// hari yang belum tiba.
+  final int? limit;
   const DayAudit(this.day, this.expense, this.income, this.txns, this.verdict,
-      this.anomaly, this.topCategory);
+      this.anomaly, this.topCategory, [this.limit]);
+
+  /// Sisa batas hari itu (negatif = lewat batas).
+  int? get left => limit == null ? null : limit! - expense;
 }
 
 class CatSlice {
@@ -52,26 +59,36 @@ class Insights {
   final AppSettings s;
   final DateTime now;
   final ObligationSummary? _obl;
-  Insights(this.all, this.s, {DateTime? now, ObligationSummary? obligations})
-    : now = now ?? DateTime.now(),
-      _obl = obligations;
+  Insights(
+    this.all,
+    this.s, {
+    DateTime? now,
+    ObligationSummary? obligations,
+    Map<String, int>? balances,
+  }) : now = now ?? DateTime.now(),
+       _obl = obligations,
+       _balances = balances ?? const {};
 
   /// Cicilan & kewajiban (dihitung sendiri bila tidak diberikan, mis. di widget).
   late final ObligationSummary obligations =
       _obl ??
       ObligationSummary.of(s.obligations, all.map((t) => t.id), today: now);
 
-  /// ID pembayaran cicilan bulan ini: dipisahkan dari belanja harian.
-  late final Set<String> _oblIds = obligations.monthPaymentIds(now);
-  int _oblSum(Iterable<Txn> t) => t
-      .where((e) => e.type == TxType.expense && _oblIds.contains(e.id))
-      .fold(0, (a, e) => a + e.amount);
-  late final int _oblPaidMonth = _oblSum(monthTx);
-  late final int _oblPaidToday =
-      _oblSum(monthTx.where((t) => sameDay(t.occurredAt, now)));
+  /// Saldo rekening (kosong = belum punya rekening).
+  final Map<String, int> _balances;
+  bool get hasAccounts => _balances.isNotEmpty;
 
-  /// Belanja hari ini di luar cicilan (untuk progres batas aman).
-  late final int todayFlexible = todayExpense - _oblPaidToday;
+  /// Uang yang dimiliki sekarang: saldo semua rekening + transaksi bulan ini
+  /// yang tidak terikat rekening. Tanpa rekening: pemasukan − pengeluaran.
+  late final int money = () {
+    if (!hasAccounts) return balance;
+    final untied = monthTx.where(
+      (t) => t.accountId == null || !_balances.containsKey(t.accountId),
+    );
+    return _balances.values.fold(0, (a, b) => a + b) +
+        sumOf(untied, TxType.income) -
+        sumOf(untied, TxType.expense);
+  }();
 
   late final DateTime month = monthStart(now);
   late final List<Txn> monthTx = inMonth(month);
@@ -99,33 +116,30 @@ class Insights {
   late final int dayIndex = now.day; // hari ke-n
   late final int daysLeft = daysTotal - now.day + 1; // termasuk hari ini
 
-  /// Uang yang masih boleh dipakai bulan ini.
+  /// Uang yang masih boleh dipakai bulan ini. Cicilan baru mengurangi
+  /// setelah dibayar (tercatat sebagai pengeluaran).
   late final int spendable = () {
+    if (s.monthlyBudget <= 0) return money;
     final budgetLeft = s.monthlyBudget - monthExpense;
-    final left = s.monthlyBudget <= 0
-        ? balance
-        : (monthIncome > 0 ? min(budgetLeft, balance) : budgetLeft);
-    // Cicilan bulan ini yang belum dibayar sudah "dipesan".
-    return left - obligations.monthUnpaid;
+    return hasAccounts || monthIncome > 0 ? min(budgetLeft, money) : budgetLeft;
   }();
 
   /// Batas aman per hari, dihitung dari awal hari ini.
   late final int safeDaily = () {
-    // Cicilan bulan ini disisihkan di muka (dibayar atau belum), jadi
-    // pembayarannya tidak membuat batas harian naik-turun.
-    final spentBeforeToday = monthExpense -
-        todayExpense -
-        (_oblPaidMonth - _oblPaidToday) +
-        obligations.monthTotal;
-    final cap = s.monthlyBudget <= 0
-        ? monthIncome
-        : (monthIncome > 0 ? min(s.monthlyBudget, monthIncome) : s.monthlyBudget);
-    final pool = cap - spentBeforeToday;
+    // Sisa uang saat hari ini dimulai (pengeluaran hari ini belum dikurangi).
+    final start = money + todayExpense;
+    final int pool;
+    if (s.monthlyBudget <= 0) {
+      pool = start;
+    } else {
+      final budgetLeft = s.monthlyBudget - (monthExpense - todayExpense);
+      pool = hasAccounts || monthIncome > 0 ? min(budgetLeft, start) : budgetLeft;
+    }
     return max(0, (pool / daysLeft).floor());
   }();
 
   late final double todayProgress =
-      safeDaily == 0 ? (todayFlexible > 0 ? 1 : 0) : todayFlexible / safeDaily;
+      safeDaily == 0 ? (todayExpense > 0 ? 1 : 0) : todayExpense / safeDaily;
 
   late final double avgDailyExpense =
       monthExpense / max(1, dayIndex);
@@ -211,8 +225,36 @@ class Insights {
         ? s.monthlyBudget / n
         : (avgMonthlyExpense > 0 ? avgMonthlyExpense / n : median.toDouble());
 
+    // Sisa uang di akhir bulan m: uang sekarang dikurangi transaksi sesudahnya.
+    final end = nextMonth(m);
+    int net(Iterable<Txn> t) =>
+        sumOf(t, TxType.income) - sumOf(t, TxType.expense);
+    final int moneyEnd;
+    if (hasAccounts || sameDay(monthStart(m), month)) {
+      moneyEnd = money - net(all.where((t) => !t.occurredAt.isBefore(end)));
+    } else {
+      moneyEnd = net(tx);
+    }
+    final today = DateTime(now.year, now.month, now.day);
+
     return List.generate(n, (i) {
       final day = DateTime(m.year, m.month, i + 1);
+      int? limit;
+      if (!day.isAfter(today)) {
+        // Uang di awal hari = uang akhir bulan − transaksi hari itu & sesudahnya.
+        final start = moneyEnd - net(tx.where((t) => t.occurredAt.day > i));
+        final int pool;
+        if (s.monthlyBudget <= 0) {
+          pool = start;
+        } else {
+          final spent = expenses.take(i).fold(0, (a, b) => a + b);
+          final budgetLeft = s.monthlyBudget - spent;
+          pool = hasAccounts || sumOf(tx, TxType.income) > 0
+              ? min(budgetLeft, start)
+              : budgetLeft;
+        }
+        limit = max(0, (pool / (n - i)).floor());
+      }
       final dt = tx.where((t) => t.occurredAt.day == i + 1).toList();
       final exp = expenses[i];
       final inc = sumOf(dt, TxType.income);
@@ -239,7 +281,7 @@ class Insights {
               .first
               .key);
       return DayAudit(day, exp, inc, dt, v,
-          median > 0 && exp > median * 2 && nonZero.length >= 4, top);
+          median > 0 && exp > median * 2 && nonZero.length >= 4, top, limit);
     });
   }
 
@@ -279,7 +321,7 @@ class Insights {
     // 1. Batas aman per hari
     if (spendable > 0) {
       out.add(Advice('target', 'Batas aman: ${rpShort(safeDaily)}/hari',
-          'Sisa ${rp(spendable)} untuk $daysLeft hari ke depan${obligations.monthUnpaid > 0 ? ' (sudah dikurangi cicilan ${rp(obligations.monthUnpaid)})' : ''}. Selama pengeluaran harian di bawah angka ini, bulan ini aman.',
+          'Sisa ${rp(spendable)} untuk $daysLeft hari ke depan${obligations.monthUnpaid > 0 ? ', termasuk cicilan belum dibayar ${rp(obligations.monthUnpaid)}' : ''}. Selama pengeluaran harian di bawah angka ini, bulan ini aman.',
           Tone.good));
     } else if (monthIncome > 0 || s.monthlyBudget > 0) {
       out.add(Advice('alert', 'Sudah lewat batas',

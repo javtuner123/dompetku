@@ -116,27 +116,33 @@ void main() {
     });
   });
 
-  group('Batas aman harian', () {
-    Txn tx(String id, int amount, DateTime at, {TxType type = TxType.expense}) =>
+  group('Sisa uang', () {
+    Txn tx(String id, int amount, DateTime at, {TxType type = TxType.expense, String? acc}) =>
         Txn(id: id, type: type, amount: amount, category: 'makan',
-            occurredAt: at, updatedAt: at);
+            occurredAt: at, updatedAt: at, accountId: acc);
+    final now = DateTime(2026, 12, 20, 10);
 
-    test('cicilan bulan ini disisihkan, dan membayarnya tidak mengubah batas', () {
-      final now = DateTime(2026, 12, 20, 10);
+    test('cicilan baru tidak mengubah sisa uang; baru berkurang setelah dibayar', () {
       final settings = AppSettings(obligations: [motor()]);
       final gaji = tx('g', 10000000, DateTime(2026, 12, 1), type: TxType.income);
-
-      final before = Insights([gaji], settings, now: now);
-      // (10 jt − 850 rb) / 12 hari tersisa
-      expect(before.safeDaily, ((10000000 - 850000) / 12).floor());
-      expect(before.spendable, 10000000 - 850000);
+      final jajan = tx('j', 261000, DateTime(2026, 12, 5));
+      final before = Insights([gaji, jajan], settings, now: now);
+      expect(before.spendable, 10000000 - 261000);
+      expect(before.obligations.monthUnpaid, 850000);
 
       final pay = tx(pid('2026-12'), 850000, now);
-      final after = Insights([gaji, pay], settings, now: now);
-      expect(after.safeDaily, before.safeDaily);
-      expect(after.todayFlexible, 0); // bayar cicilan bukan "belanja hari ini"
-      expect(after.todayProgress, 0);
-      expect(after.spendable, before.spendable);
+      final after = Insights([gaji, jajan, pay], settings, now: now);
+      expect(after.spendable, 10000000 - 261000 - 850000);
+    });
+
+    test('dengan rekening: saldo rekening + transaksi tanpa rekening', () {
+      const settings = AppSettings();
+      final jajan = tx('j', 261000, DateTime(2026, 12, 5), acc: 'bca');
+      final tunai = tx('t', 50000, DateTime(2026, 12, 6));
+      final ins = Insights([jajan, tunai], settings, now: now,
+          balances: {'bca': 5000000 - 261000, 'gopay': 200000});
+      expect(ins.spendable, 5000000 - 261000 + 200000 - 50000);
+      expect(ins.safeDaily, ((5000000 - 261000 + 200000 - 50000) / 12).floor());
     });
   });
 }

@@ -5,8 +5,11 @@ final _full = NumberFormat.decimalPattern('id_ID');
 /// Rp 1.250.000
 String rp(num v) => '${v < 0 ? '-' : ''}Rp ${_full.format(v.abs().round())}';
 
-/// Rp 1,2jt · Rp 45rb · Rp 900
-String rpShort(num v) {
+/// Nominal untuk tampilan: selalu angka lengkap (Rp 1.250.000), tidak dibulatkan.
+String rpShort(num v) => rp(v);
+
+/// Ringkas, hanya untuk label sumbu grafik: Rp 1,2jt · Rp 45rb · Rp 900
+String rpAxis(num v) {
   final a = v.abs();
   final sign = v < 0 ? '-' : '';
   String trim(double x) {

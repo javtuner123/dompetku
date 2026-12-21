@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -18,6 +19,7 @@ class AuditScreen extends StatefulWidget {
 class _AuditScreenState extends State<AuditScreen> {
   DateTime month = monthStart(DateTime.now());
   DateTime selected = dayOnly(DateTime.now());
+  bool showAllDays = false;
 
   static Color verdictColor(DayVerdict v) => switch (v) {
         DayVerdict.none => C.surface2,
@@ -113,6 +115,22 @@ class _AuditScreenState extends State<AuditScreen> {
           ]),
         ),
 
+        // Sisa batas per hari
+        if (days.any((d) => d.limit != null)) ...[
+          SectionTitle('Sisa batas per hari',
+              action: showAllDays ? 'Ringkas' : 'Semua hari',
+              onAction: () => setState(() => showAllDays = !showAllDays)),
+          Bento(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(children: [
+              for (final d in days.reversed
+                  .where((d) => d.limit != null)
+                  .take(showAllDays ? 31 : 7))
+                _dayRow(d),
+            ]),
+          ),
+        ],
+
         // Detail hari terpilih
         SectionTitle(dayLabel(sel.day)),
         Bento(
@@ -142,9 +160,11 @@ class _AuditScreenState extends State<AuditScreen> {
                 if (sel.topCategory != null)
                   Chip2('Terbesar: ${sel.topCategory!.name}',
                       icon: sel.topCategory!.icon),
-                if (isCurrent && sameDay(sel.day, DateTime.now()))
-                  Chip2('Batas ${rpShort(ins.safeDaily)}', fg: C.lime),
               ]),
+            ],
+            if (sel.limit != null) ...[
+              const SizedBox(height: 14),
+              _limitLine(sel),
             ],
             if (sel.anomaly) ...[
               const SizedBox(height: 12),
@@ -165,6 +185,65 @@ class _AuditScreenState extends State<AuditScreen> {
                 ]),
         ),
       ],
+    );
+  }
+
+  Widget _limitLine(DayAudit d) {
+    final left = d.left!;
+    final over = left < 0;
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Batas hari ini', style: T.label(12)),
+          const SizedBox(height: 2),
+          Text(rp(d.limit!), style: T.body(15, weight: FontWeight.w600)),
+        ]),
+      ),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(over ? 'Lewat batas' : 'Sisa', style: T.label(12)),
+          const SizedBox(height: 2),
+          Text(rp(left.abs()),
+              style: T.body(15,
+                  weight: FontWeight.w600, color: over ? C.coral : C.mint)),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _dayRow(DayAudit d) {
+    final left = d.left!;
+    final over = left < 0;
+    final isSel = sameDay(d.day, selected);
+    return InkWell(
+      onTap: () => setState(() => selected = d.day),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(children: [
+          SizedBox(
+            width: 70,
+            child: Text(
+              DateFormat('EEE d', 'id_ID').format(d.day),
+              style: T.label(13, color: isSel ? C.lime : C.text),
+            ),
+          ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Keluar ${rp(d.expense)}', style: T.body(13)),
+              Text('Batas ${rp(d.limit!)}', style: T.body(12, color: C.muted)),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(over ? 'Lewat' : 'Sisa', style: T.label(11)),
+            Text(
+              '${over ? '-' : ''}${rp(left.abs())}',
+              style: T.body(14,
+                  weight: FontWeight.w600, color: over ? C.coral : C.mint),
+            ),
+          ]),
+        ]),
+      ),
     );
   }
 
