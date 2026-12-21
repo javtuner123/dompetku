@@ -52,7 +52,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
       if (c != null) {
         final (fresh, share) = await FriendsService.ensureProfile(_myName(st));
         final f = await FriendsService.friends();
-        final g = await FriendsService.sharedGoals();
+        await st.refreshShared();
+        final g = st.sharedGoals;
         await FriendsService.pushStats(FriendStats.of(st.insights), force: true);
         if (!mounted) return;
         setState(() {
@@ -98,7 +99,50 @@ class _FriendsScreenState extends State<FriendsScreen> {
   });
 
   Future<void> _add() => _run(() async {
-    final msg = await FriendsService.request(codeInput.text);
+    final code = FriendsService.cleanCode(codeInput.text);
+    if (code.length != 8) {
+      _toast('Kode teman terdiri dari 8 huruf/angka.');
+      return;
+    }
+    final who = await FriendsService.lookup(code);
+    if (!mounted) return;
+    if (who == null) {
+      _toast('Kode tidak ditemukan. Cek lagi hurufnya.');
+      return;
+    }
+    if (who.self) {
+      _toast('Itu kode milikmu sendiri.');
+      return;
+    }
+    if (who.friend) {
+      _toast('Kamu sudah berteman dengan ${who.name}.');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: C.surface,
+        icon: const IconTile(Icons.person_add_rounded, color: C.lavender, size: 52),
+        title: Text(who.name, style: T.display(22), textAlign: TextAlign.center),
+        content: Text(
+          'Kirim permintaan pertemanan ke ${who.name}? Pastikan ini memang '
+          'orang yang kamu kenal.',
+          style: T.body(14, color: C.muted),
+          textAlign: TextAlign.center,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: C.lime, foregroundColor: Colors.black),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Tambah teman'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final msg = await FriendsService.request(code);
     _toast(msg);
     codeInput.clear();
     await _load();
@@ -480,6 +524,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
               )
             else
               Text('Tercapai!', style: T.body(13, color: C.mint, weight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            _bankLine(g),
             const SizedBox(height: 6),
             for (final m in members)
               Padding(
@@ -516,6 +562,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       await _run(() => FriendsService.leave(g.id));
                     } else if (v == 'delete') {
                       await _run(() => FriendsService.deleteShared(g.id));
+                    } else if (v == 'bank') {
+                      await _editBank(g);
                     } else if (v.startsWith('add:')) {
                       await _run(() => FriendsService.addMember(g.id, v.substring(4)));
                     }
@@ -525,6 +573,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     if (g.mine)
                       for (final f in notMembers)
                         PopupMenuItem(value: 'add:${f.user}', child: Text('Ajak ${f.name}')),
+                    if (g.mine)
+                      const PopupMenuItem(value: 'bank', child: Text('Atur rekening tujuan')),
                     if (g.mine)
                       const PopupMenuItem(value: 'delete', child: Text('Hapus tabungan'))
                     else
@@ -561,6 +611,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('${take ? 'Ambil dari' : 'Setor ke'} ${g.name}', style: T.display(20)),
+              const SizedBox(height: 6),
+              _bankLine(g),
               const SizedBox(height: 12),
               Wrap(spacing: 8, children: [
                 ChoiceChip(
@@ -636,9 +688,87 @@ class _FriendsScreenState extends State<FriendsScreen> {
     });
   }
 
+  Widget _bankLine(SharedGoal g) {
+    final where = g.bank.isEmpty && g.holderName == null
+        ? (g.mine
+            ? 'Rekening tujuan belum diatur (menu titik tiga)'
+            : 'Rekening tujuan belum diatur pemilik')
+        : 'Setor ke: ${g.bank.isEmpty ? 'rekening' : g.bank}'
+            '${g.holderName == null ? '' : ' a.n. ${g.holder != null && g.members.any((m) => m.me && m.user == g.holder) ? '${g.holderName} (aku)' : g.holderName}'}';
+    return IconLabel(Icons.account_balance_rounded, where,
+        style: T.body(12.5, color: C.muted));
+  }
+
+  /// Pilih pemegang rekening (anggota) & nama bank.
+  Future<(String?, String)?> _pickBank(
+      List<(String, String)> people, String? holder, String bank) async {
+    final bankCtl = TextEditingController(text: bank);
+    var h = holder ?? (people.isEmpty ? null : people.first.$1);
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Rekening tujuan setoran', style: T.display(20)),
+              const SizedBox(height: 6),
+              Text('Uang tabungan disimpan di rekening siapa?',
+                  style: T.body(13, color: C.muted)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (id, n) in people)
+                  ChoiceChip(
+                    label: Text(n),
+                    selected: h == id,
+                    onSelected: (_) => set(() => h = id),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bankCtl,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  hintText: 'Bank / e-wallet, mis. BCA, Jago, GoPay',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('Nomor rekening cukup dibagikan langsung ke teman; tidak disimpan di sini.',
+                  style: T.body(11.5, color: C.muted)),
+              const SizedBox(height: 14),
+              _Primary('Simpan', () => Navigator.pop(c, true)),
+            ],
+          ),
+        ),
+      ),
+    );
+    final b = bankCtl.text.trim();
+    bankCtl.dispose();
+    return ok == true ? (h, b) : null;
+  }
+
+  Future<void> _editBank(SharedGoal g) async {
+    final r = await _pickBank(
+        [for (final m in g.members) (m.user, m.me ? '${m.name} (aku)' : m.name)],
+        g.holder,
+        g.bank);
+    if (r == null) return;
+    await _run(() => FriendsService.setBank(g.id, r.$1, r.$2));
+  }
+
   Future<void> _createShared(List<Friend> accepted) async {
     final name = TextEditingController();
     final target = TextEditingController();
+    final bank = TextEditingController();
+    String? holder; // null = aku
     final picked = <String>{};
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -689,6 +819,32 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 ],
               ),
               const SizedBox(height: 14),
+              Text('Setor ke rekening siapa?', style: T.label(12.5)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                ChoiceChip(
+                  label: const Text('Aku'),
+                  selected: holder == null,
+                  onSelected: (_) => set(() => holder = null),
+                ),
+                for (final f in accepted.where((f) => picked.contains(f.user)))
+                  ChoiceChip(
+                    label: Text(f.name),
+                    selected: holder == f.user,
+                    onSelected: (_) => set(() => holder = f.user),
+                  ),
+              ]),
+              const SizedBox(height: 8),
+              TextField(
+                controller: bank,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  hintText: 'Bank / e-wallet, mis. BCA',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 14),
               _Primary('Buat', () => Navigator.pop(c, true)),
             ],
           ),
@@ -697,8 +853,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
     );
     final n = name.text.trim();
     final t = int.tryParse(target.text.replaceAll(RegExp(r'[^0-9]'), ''));
+    final b = bank.text.trim();
     name.dispose();
     target.dispose();
+    bank.dispose();
+    if (holder != null && !picked.contains(holder)) holder = null;
     if (ok != true) return;
     if (n.isEmpty || t == null || t <= 0 || t > 1000000000000) {
       _toast('Isi nama dan target tabungan.');
@@ -710,6 +869,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
         icon: 'travel',
         target: t,
         members: picked.toList(),
+        holder: holder,
+        bank: b,
       );
       await _load();
     });
@@ -760,4 +921,73 @@ class _Primary extends StatelessWidget {
       child: Text(label, style: T.display(16, color: Colors.black)),
     ),
   );
+}
+
+/// Tabungan bersama di Beranda (dari cache, diperbarui saat aplikasi dibuka).
+class SharedGoalsCard extends StatelessWidget {
+  const SharedGoalsCard({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final goals = context.watch<AppState>().sharedGoals;
+    void open() => Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const FriendsScreen()));
+    if (goals.isEmpty) {
+      return Bento(
+        onTap: open,
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          const IconTile(Icons.group_rounded, color: C.sky, size: 42),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Teman & tabungan bersama', style: T.display(15.5)),
+              Text('Tambah teman, saling semangat hemat, nabung bareng.',
+                  style: T.body(12.5, color: C.muted)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: C.muted),
+        ]),
+      );
+    }
+    return Bento(
+      onTap: open,
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const IconTile(Icons.savings_rounded, color: C.lavender, size: 42),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Tabungan bersama', style: T.display(15.5))),
+          const Icon(Icons.chevron_right_rounded, color: C.muted),
+        ]),
+        for (final g in goals.take(3)) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: Text(g.name, style: T.body(14, weight: FontWeight.w600))),
+            Text('${(g.progress * 100).floor()}%', style: T.body(13.5, color: C.lavender)),
+          ]),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: g.progress,
+              minHeight: 6,
+              backgroundColor: C.surface2,
+              color: C.lavender,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${rp(g.collected)} dari ${rp(g.target)}'
+            '${g.bank.isEmpty ? '' : ' · ${g.bank}${g.holderName == null ? '' : ' a.n. ${g.holderName}'}'}',
+            style: T.body(12, color: C.muted),
+          ),
+        ],
+        if (goals.length > 3)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('+${goals.length - 3} lainnya', style: T.body(12, color: C.muted)),
+          ),
+      ]),
+    );
+  }
 }

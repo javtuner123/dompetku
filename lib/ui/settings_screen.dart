@@ -1,4 +1,5 @@
 import 'update_card.dart';
+import 'debts_ui.dart';
 import 'friends_ui.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
@@ -94,6 +95,9 @@ class SettingsScreen extends StatelessWidget {
                 _row(Icons.group_rounded, 'Teman & tabungan bersama', 'Kode teman, saling semangat',
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const FriendsScreen()))),
+                _row(Icons.handshake_rounded, 'Utang & piutang', 'Siapa berutang ke siapa',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const DebtsScreen()))),
                 _row(Icons.event_repeat_rounded, 'Cicilan & kewajiban',
                     s.obligations.isEmpty ? 'Belum ada' : '${s.obligations.length} kewajiban',
                     () => Navigator.of(context).push(

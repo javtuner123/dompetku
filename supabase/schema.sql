@@ -302,6 +302,10 @@ create table if not exists public.shared_goal_deposits (
   note text not null default '' check (char_length(note) <= 60),
   created_at timestamptz not null default now()
 );
+alter table public.shared_goals add column if not exists bank text not null default ''
+  check (char_length(bank) <= 40);
+alter table public.shared_goals add column if not exists holder uuid
+  references auth.users (id) on delete set null;
 create index if not exists shared_goal_deposits_goal on public.shared_goal_deposits (goal_id);
 
 create or replace function public.is_goal_member(g uuid)
@@ -413,6 +417,9 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'target', g.target,
     'deadline', g.deadline,
     'mine', g.owner = auth.uid(),
+    'bank', g.bank,
+    'holder', g.holder,
+    'holder_name', (select p.name from public.friend_profiles p where p.user_id = g.holder),
     'collected', coalesce((select sum(d.amount) from public.shared_goal_deposits d
                            where d.goal_id = g.id), 0),
     'members', (
@@ -433,3 +440,44 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.shared_goals_overview() from public, anon;
 grant execute on function public.shared_goals_overview() to authenticated;
+
+-- Lihat nama pemilik kode sebelum mengirim permintaan pertemanan.
+create or replace function public.lookup_friend(p_code text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  p public.friend_profiles;
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  select * into p from public.friend_profiles
+    where code = upper(btrim(coalesce(p_code, '')));
+  if not found then return null; end if;
+  return jsonb_build_object(
+    'name', p.name,
+    'self', p.user_id = me,
+    'friend', public.are_friends(me, p.user_id)
+  );
+end;
+$$;
+revoke all on function public.lookup_friend(text) from public, anon;
+grant execute on function public.lookup_friend(text) to authenticated;
+
+-- Rekening tujuan tabungan bersama: bank & pemegang (harus anggota).
+create or replace function public.set_goal_bank(p_goal uuid, p_holder uuid, p_bank text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.shared_goals where id = p_goal and owner = auth.uid()) then
+    raise exception 'not owner';
+  end if;
+  if p_holder is not null and not exists (
+    select 1 from public.shared_goal_members where goal_id = p_goal and user_id = p_holder
+  ) then
+    raise exception 'not member';
+  end if;
+  update public.shared_goals
+    set holder = p_holder, bank = left(btrim(coalesce(p_bank, '')), 40)
+    where id = p_goal;
+end;
+$$;
+revoke all on function public.set_goal_bank(uuid, uuid, text) from public, anon;
+grant execute on function public.set_goal_bank(uuid, uuid, text) to authenticated;

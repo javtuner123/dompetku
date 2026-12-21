@@ -36,7 +36,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _widgetSub = HomeWidget.widgetClicked.listen(_handleWidgetUri);
     context.read<AppState>()
       ..checkWidget()
-      ..checkUpdate(); // maks. sekali per 6 jam
+      ..checkUpdate() // maks. sekali per 6 jam
+      ..refreshShared();
     // Dibuka dari notifikasi "Gaji tercatat"?
     NotificationService.launchedTxnId().then(_openTxn);
     _notifSub = NotificationService.taps.stream.listen(_openTxn);

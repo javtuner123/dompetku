@@ -130,12 +130,26 @@ Beranda → **Cicilan & kewajiban** (atau Pengaturan → Cicilan & kewajiban). U
 - **Batas aman harian**: tagihan bulan ini disisihkan di muka, dan membayarnya tidak dihitung sebagai belanja hari ini.
 - Tersimpan di profil akun (ikut pindah HP), maksimal 20 kewajiban. Tidak perlu mengubah skema Supabase.
 
+## Utang & piutang
+
+Beranda → **Utang & piutang**. Dikelompokkan per orang; bisa bayar sebagian/lunas (dari catatan paling lama).
+
+Lewat suara / ketik cepat di form tambah transaksi, kalimat utang langsung dikenali:
+
+- **Utang** (aku berutang): "utang Budi 50rb", "saya pinjam ke Budi 50rb", "Budi minjemin saya 50rb"
+- **Piutang** (orang berutang ke aku): "Budi utang sama saya 50rb", "Budi pinjam ke aku 50rb", "pinjemin Budi 50rb", "kasih pinjam Budi 50rb"
+- **Pembayaran**: "bayar utang ke Budi 20rb", "Budi bayar utang 20rb", "Budi balikin 20rb"
+
+Catatan utang/piutang tidak mengubah saldo; kalau uangnya memang keluar/masuk rekening, catat juga sebagai transaksi biasa.
+
 ## Teman & tabungan bersama
 
 Beranda → **Teman & tabungan bersama** (butuh login & internet, dan `supabase/schema.sql` terbaru).
 
 - **Kode teman** 8 karakter: bagikan ke teman, atau masukkan kode mereka. Teman harus menerima dulu.
 - **Saling semangat tanpa nominal**: yang dibagikan hanya nama panggilan, persen sisa uang bulan ini, jumlah hari hemat, hari mencatat, dan hari beruntun. Bisa dimatikan ("Bagikan statistik hemat").
+- **Nama tampil dulu**: setelah memasukkan kode, nama pemiliknya ditampilkan untuk dikonfirmasi sebelum permintaan dikirim.
+- **Rekening tujuan**: pemilik tabungan memilih rekening siapa (anggota) dan bank apa untuk setoran.
 - **Tabungan bersama**: buat target (mis. Liburan Bali), ajak teman, tiap anggota setor/ambil; terlihat total, kekurangan, bagian per orang, dan setoran tiap anggota. Setoran bisa sekaligus dicatat sebagai pengeluaran dari rekeningmu.
 - Keamanan: data teman hanya bisa dibaca lewat fungsi server yang dibatasi (RLS), bukan tabel langsung. Email, saldo, dan transaksi tidak pernah dibagikan. Maks. 20 permintaan tertunda & 20 tabungan bersama per akun.
 

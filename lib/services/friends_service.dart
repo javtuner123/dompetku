@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -122,8 +123,14 @@ class SharedGoal {
   final DateTime? deadline;
   final bool mine;
   final List<SharedMember> members;
+  final String bank; // mis. "BCA"
+  final String? holder; // user id pemegang rekening
+  final String? holderName;
 
   const SharedGoal({
+    this.bank = '',
+    this.holder,
+    this.holderName,
     required this.id,
     required this.name,
     required this.icon,
@@ -156,6 +163,9 @@ class SharedGoal {
       collected: n(o['collected']),
       deadline: dl is String ? DateTime.tryParse(dl) : null,
       mine: o['mine'] == true,
+      bank: o['bank'] is String ? o['bank'] as String : '',
+      holder: o['holder'] is String ? o['holder'] as String : null,
+      holderName: o['holder_name'] is String ? o['holder_name'] as String : null,
       members: [
         if (o['members'] is List)
           for (final m in o['members'] as List)
@@ -194,6 +204,29 @@ class FriendsService {
         );
         return (m['code'] as String, m['share_stats'] != false);
       });
+
+  /// Nama pemilik kode, untuk dikonfirmasi sebelum menambah teman.
+  static Future<({String name, bool self, bool friend})?> lookup(String code) =>
+      SyncService.online((c, _) async {
+        final r = await c.rpc('lookup_friend', params: {'p_code': code});
+        if (r is! Map || r['name'] is! String) return null;
+        return (
+          name: r['name'] as String,
+          self: r['self'] == true,
+          friend: r['friend'] == true,
+        );
+      });
+
+  static String cleanCode(String code) =>
+      code.toUpperCase().replaceAll(RegExp(r'[^0-9A-F]'), '');
+
+  static Future<void> setBank(String goal, String? holder, String bank) =>
+      SyncService.online(
+        (c, _) => c.rpc(
+          'set_goal_bank',
+          params: {'p_goal': goal, 'p_holder': holder, 'p_bank': bank},
+        ),
+      );
 
   static Future<List<Friend>> friends() => SyncService.online((c, _) async {
     final r = await c.rpc('friends_overview');
@@ -264,10 +297,27 @@ class FriendsService {
   static Future<List<SharedGoal>> sharedGoals() =>
       SyncService.online((c, _) async {
         final r = await c.rpc('shared_goals_overview');
-        return r is List
-            ? r.map(SharedGoal.fromJson).whereType<SharedGoal>().toList()
-            : const <SharedGoal>[];
+        final list = r is List ? r : const [];
+        // Disimpan untuk Beranda (tetap tampil saat offline).
+        await (await SharedPreferences.getInstance())
+            .setString(_sharedKey, jsonEncode(list));
+        return list.map(SharedGoal.fromJson).whereType<SharedGoal>().toList();
       });
+
+  static const _sharedKey = 'shared_goals_cache';
+
+  static Future<List<SharedGoal>> cachedShared() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_sharedKey);
+    if (raw == null) return const [];
+    try {
+      final l = jsonDecode(raw);
+      return l is List
+          ? l.map(SharedGoal.fromJson).whereType<SharedGoal>().toList()
+          : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
 
   static Future<void> createShared({
     required String name,
@@ -275,8 +325,10 @@ class FriendsService {
     required int target,
     DateTime? deadline,
     required List<String> members,
-  }) => SyncService.online(
-    (c, _) => c.rpc(
+    String? holder,
+    String bank = '',
+  }) => SyncService.online((c, uid) async {
+    final id = await c.rpc(
       'create_shared_goal',
       params: {
         'p_name': name,
@@ -285,8 +337,14 @@ class FriendsService {
         'p_deadline': deadline?.toIso8601String().substring(0, 10),
         'p_members': members,
       },
-    ),
-  );
+    );
+    if (id is String && (bank.isNotEmpty || holder != null)) {
+      await c.rpc(
+        'set_goal_bank',
+        params: {'p_goal': id, 'p_holder': holder ?? uid, 'p_bank': bank},
+      );
+    }
+  });
 
   static Future<void> addMember(String goal, String user) => SyncService.online(
     (c, _) => c.rpc('add_goal_member', params: {'p_goal': goal, 'p_user': user}),

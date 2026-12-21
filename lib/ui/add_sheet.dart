@@ -10,6 +10,8 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../services/voice_service.dart';
 import '../services/quick_parser.dart';
+import '../services/debt_parser.dart';
+import 'debts_ui.dart';
 import '../state/app_state.dart';
 
 /// Tambah transaksi baru (tombol +).
@@ -65,6 +67,8 @@ class _AddSheetState extends State<AddSheet> {
   bool _typeManual = false; // user memilih jenis sendiri -> jangan ditimpa
   /// >1 transaksi dalam satu kalimat (mis. dari suara).
   List<QuickParse> _multi = const [];
+  /// Kalimat terbaca sebagai utang/piutang (mis. "utang Budi 50rb").
+  DebtIntent? _debt;
 
   @override
   void initState() {
@@ -82,9 +86,15 @@ class _AddSheetState extends State<AddSheet> {
 
   void _onQuick(String v) {
     if (v.trim().isEmpty) {
-      if (_multi.isNotEmpty) setState(() => _multi = const []);
+      if (_multi.isNotEmpty || _debt != null) {
+        setState(() {
+          _multi = const [];
+          _debt = null;
+        });
+      }
       return;
     }
+    _debt = isEdit ? null : DebtParser.parse(v);
     final st = context.read<AppState>();
     final many = QuickParser.parseMany(
       v,
@@ -193,6 +203,51 @@ class _AddSheetState extends State<AddSheet> {
         const SnackBar(content: Text('Suara gagal dibaca. Coba lagi.')),
       );
     }
+  }
+
+  Widget _debtBanner(DebtIntent d) {
+    final c = debtColor(d.kind);
+    final amt = d.amount ?? amount;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: c.withValues(alpha: 0.4)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        IconLabel(Icons.handshake_rounded, 'Terbaca sebagai utang/piutang',
+            style: T.label(12, color: c)),
+        const SizedBox(height: 6),
+        Text('${d.label}${amt > 0 ? ' · ${rp(amt)}' : ''}',
+            style: T.body(15, weight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c, foregroundColor: Colors.black),
+            onPressed: amt > 0 ? () => _saveDebt(d, amt) : null,
+            child: Text(amt > 0
+                ? (d.payment ? 'Catat pembayaran' : 'Simpan ke Utang & piutang')
+                : 'Sebutkan nominalnya'),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('Atau simpan sebagai transaksi biasa di bawah.',
+            style: T.body(11.5, color: C.muted)),
+      ]),
+    );
+  }
+
+  Future<void> _saveDebt(DebtIntent d, int amt) async {
+    final st = context.read<AppState>();
+    final m = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final msg = d.payment
+        ? await payDebtIntent(st, d.kind, d.person, amt)
+        : await saveDebtIntent(st, d.kind, d.person, amt);
+    nav.pop();
+    m.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   bool get _multiReady =>
@@ -452,6 +507,10 @@ class _AddSheetState extends State<AddSheet> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+              ],
+              if (_debt != null) ...[
+                _debtBanner(_debt!),
                 const SizedBox(height: 10),
               ],
               if (_multi.isNotEmpty) ...[

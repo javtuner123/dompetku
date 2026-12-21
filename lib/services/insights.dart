@@ -30,8 +30,14 @@ class DayAudit {
   /// Batas aman hari itu (dihitung dari sisa uang di awal hari), null untuk
   /// hari yang belum tiba.
   final int? limit;
+
+  /// Saldo di akhir hari (sisa uang sesudah semua transaksi hari itu),
+  /// null untuk hari yang belum tiba.
+  final int? balance;
   const DayAudit(this.day, this.expense, this.income, this.txns, this.verdict,
-      this.anomaly, this.topCategory, [this.limit]);
+      this.anomaly, this.topCategory, [this.limit, this.balance]);
+
+  int get net => income - expense;
 
   /// Sisa batas hari itu (negatif = lewat batas).
   int? get left => limit == null ? null : limit! - expense;
@@ -240,7 +246,9 @@ class Insights {
     return List.generate(n, (i) {
       final day = DateTime(m.year, m.month, i + 1);
       int? limit;
+      int? balance;
       if (!day.isAfter(today)) {
+        balance = moneyEnd - net(tx.where((t) => t.occurredAt.day > i + 1));
         // Uang di awal hari = uang akhir bulan − transaksi hari itu & sesudahnya.
         final start = moneyEnd - net(tx.where((t) => t.occurredAt.day > i));
         final int pool;
@@ -281,7 +289,7 @@ class Insights {
               .first
               .key);
       return DayAudit(day, exp, inc, dt, v,
-          median > 0 && exp > median * 2 && nonZero.length >= 4, top, limit);
+          median > 0 && exp > median * 2 && nonZero.length >= 4, top, limit, balance);
     });
   }
 

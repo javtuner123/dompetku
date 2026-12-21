@@ -13,6 +13,7 @@ import '../services/bank_auto_service.dart';
 import '../services/salary_service.dart';
 import '../services/update_service.dart';
 import '../data/goals.dart';
+import '../data/debts.dart';
 import '../data/obligations.dart';
 import '../services/obligation_service.dart';
 import '../services/friends_service.dart';
@@ -36,6 +37,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Jumlah transaksi terakhir di Beranda: 5, 10, 15, atau 0 (= semua).
   int recentLimit = 5;
+
+  /// Tabungan bersama (cache dari server) untuk Beranda.
+  List<SharedGoal> sharedGoals = const [];
+
+  /// Ambil ulang tabungan bersama dari server (diam saat offline).
+  Future<void> refreshShared() async {
+    if (!requiresLogin || await FriendsService.cachedCode() == null) return;
+    try {
+      sharedGoals = await FriendsService.sharedGoals();
+      notifyListeners();
+    } on OnlineError {
+      // offline: pakai cache
+    }
+  }
   static const recentLimits = [5, 10, 15, 0];
 
   Future<void> setRecentLimit(int n) async {
@@ -273,6 +288,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (requiresLogin) {
       unawaited(FriendsService.pushStats(FriendStats.of(insights)));
     }
+    sharedGoals = await FriendsService.cachedShared();
   }
 
   void _recompute() {
@@ -604,6 +620,43 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
+  // ---------- Utang & piutang ----------
+  List<Debt> get debts => settings.debts;
+
+  Future<bool> saveDebt(Debt d) async {
+    final list = [...settings.debts];
+    final i = list.indexWhere((x) => x.id == d.id);
+    if (i >= 0) {
+      list[i] = d;
+    } else {
+      if (list.length >= Debt.maxItems) {
+        // buang yang sudah lunas paling lama dulu
+        final j = list.indexWhere((x) => x.settled);
+        if (j < 0) return false;
+        list.removeAt(j);
+      }
+      list.add(d);
+    }
+    await updateSettings(settings.copyWith(debts: list));
+    return true;
+  }
+
+  Future<void> deleteDebt(String id) => updateSettings(
+      settings.copyWith(debts: settings.debts.where((d) => d.id != id).toList()));
+
+  Future<void> deletePersonDebts(String person, DebtKind kind) => updateSettings(
+      settings.copyWith(
+          debts: settings.debts
+              .where((d) => !(d.kind == kind && Debt.key(d.person) == Debt.key(person)))
+              .toList()));
+
+  /// Catat pembayaran; kembalikan jumlah yang benar-benar terpakai.
+  Future<int> payDebt(String person, DebtKind kind, int amount) async {
+    final (list, used) = applyDebtPayment(settings.debts, person, kind, amount);
+    if (used > 0) await updateSettings(settings.copyWith(debts: list));
+    return used;
+  }
+
   Future<void> deleteObligation(Obligation o) => updateSettings(
     settings.copyWith(
       obligations: settings.obligations.where((x) => x.id != o.id).toList(),

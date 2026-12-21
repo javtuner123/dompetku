@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'debts.dart';
 import 'goals.dart';
 import 'obligations.dart';
 
@@ -17,6 +18,7 @@ class AppSettings {
   final bool widgetPrivacy; // sembunyikan nominal di shortcut home screen
   final List<Goal> goals; // target tabungan
   final List<Obligation> obligations; // cicilan & kewajiban
+  final List<Debt> debts; // utang & piutang
 
   // ---- Gaji otomatis ----
   final bool salaryAuto;
@@ -43,6 +45,7 @@ class AppSettings {
     this.widgetPrivacy = false,
     this.goals = const [],
     this.obligations = const [],
+    this.debts = const [],
     this.salaryAuto = false,
     this.salaryAmount = 0,
     this.salaryDay = 25,
@@ -63,6 +66,7 @@ class AppSettings {
     bool? widgetPrivacy,
     List<Goal>? goals,
     List<Obligation>? obligations,
+    List<Debt>? debts,
     bool? salaryAuto,
     int? salaryAmount,
     int? salaryDay,
@@ -82,6 +86,7 @@ class AppSettings {
         widgetPrivacy: widgetPrivacy ?? this.widgetPrivacy,
         goals: goals ?? this.goals,
         obligations: obligations ?? this.obligations,
+        debts: debts ?? this.debts,
         salaryAuto: salaryAuto ?? this.salaryAuto,
         salaryAmount: salaryAmount ?? this.salaryAmount,
         salaryDay: salaryDay ?? this.salaryDay,
@@ -116,6 +121,7 @@ class AppSettings {
         'widget_privacy': widgetPrivacy,
         'goals': [for (final g in goals) g.toJson()],
         'obligations': [for (final o in obligations) o.toJson()],
+        'debts': [for (final d in debts) d.toJson()],
         ..._salaryMap.map((k, v) => MapEntry(k, v ?? '')),
       };
 
@@ -135,6 +141,7 @@ class AppSettings {
       obligations: m.containsKey('obligations')
           ? Obligation.listFromJson(m['obligations'])
           : base.obligations,
+      debts: m.containsKey('debts') ? Debt.listFromJson(m['debts']) : base.debts,
       salaryAuto: b('salary_auto', base.salaryAuto),
       salaryAmount: i('salary_amount', base.salaryAmount).clamp(0, 1000000000000),
       salaryDay: i('salary_day', base.salaryDay).clamp(1, 31),
@@ -172,6 +179,7 @@ class SettingsStore {
       widgetPrivacy: p.getBool('widgetPrivacy') ?? false,
       goals: _goals(p.getString('goals')),
       obligations: _obligations(p.getString('obligations')),
+      debts: _debts(p.getString('debts')),
       salaryAuto: p.getBool('salaryAuto') ?? false,
       salaryAmount: p.getInt('salaryAmount') ?? 0,
       salaryDay: p.getInt('salaryDay') ?? 25,
@@ -187,6 +195,15 @@ class SettingsStore {
     if (raw == null) return const [];
     try {
       return Obligation.listFromJson(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<Debt> _debts(String? raw) {
+    if (raw == null) return const [];
+    try {
+      return Debt.listFromJson(jsonDecode(raw));
     } catch (_) {
       return const [];
     }
@@ -213,6 +230,7 @@ class SettingsStore {
     await p.setString('goals', jsonEncode([for (final g in s.goals) g.toJson()]));
     await p.setString(
         'obligations', jsonEncode([for (final o in s.obligations) o.toJson()]));
+    await p.setString('debts', jsonEncode([for (final d in s.debts) d.toJson()]));
     await p.setBool('salaryAuto', s.salaryAuto);
     await p.setInt('salaryAmount', s.salaryAmount);
     await p.setInt('salaryDay', s.salaryDay);
@@ -366,7 +384,8 @@ class SettingsStore {
     final p = await _prefs();
     for (final k in [
       'name', 'monthlyBudget', 'reminderHour', 'reminderMinute', 'reminderOn',
-      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified',
+      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified', 'debts',
+      'friend_code', 'friend_stats_at', 'shared_goals_cache',
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
