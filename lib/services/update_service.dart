@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'notification_service.dart';
 import '../core/env.dart';
 
 class AppVersion {
@@ -125,6 +126,13 @@ class UpdateService {
       return null;
     }
     await p.setString('update_cache', res.body);
+    // Notifikasi sekali per versi baru.
+    if ((p.getInt('update_notified') ?? 0) < info.build) {
+      await p.setInt('update_notified', info.build);
+      try {
+        await NotificationService.updateAvailable(info.version, info.build);
+      } catch (_) {}
+    }
     return info;
   }
 

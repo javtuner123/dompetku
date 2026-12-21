@@ -1,6 +1,7 @@
 import 'holiday_service.dart';
 import 'bank_auto_service.dart';
 import 'obligation_service.dart';
+import 'update_service.dart';
 import 'salary_service.dart';
 
 import 'dart:convert';
@@ -248,6 +249,9 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       await SalaryService.runDue(userKey: user, now: now);
       await BankAutoService.runDue(userKey: user, now: now);
       await ObligationService.runDue(now: now);
+      try {
+        await UpdateService.check(); // notifikasi bila ada versi baru
+      } catch (_) {}
       break;
 
     default:

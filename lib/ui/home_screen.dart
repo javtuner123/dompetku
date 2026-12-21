@@ -1,5 +1,6 @@
 import 'update_card.dart';
 import 'goals_ui.dart';
+import 'friends_ui.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -169,6 +170,24 @@ class HomeScreen extends StatelessWidget {
               onAction: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ObligationsScreen()))),
           const ObligationsCard(),
+
+          Bento(
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const FriendsScreen())),
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              const IconTile(Icons.group_rounded, color: C.sky, size: 42),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Teman & tabungan bersama', style: T.display(15.5)),
+                  Text('Tambah teman, saling semangat hemat, nabung bareng.',
+                      style: T.body(12.5, color: C.muted)),
+                ]),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: C.muted),
+            ]),
+          ),
 
           SectionTitle('Target',
               action: st.settings.goals.isEmpty ? null : 'Semua →',

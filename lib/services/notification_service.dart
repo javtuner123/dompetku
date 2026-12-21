@@ -17,6 +17,7 @@ class NotificationService {
   static const _salaryId = 1002;
   static const _oblDueId = 1003;
   static const _oblPaidId = 1004;
+  static const _updateId = 1005;
 
   /// ID transaksi dari notifikasi yang diketuk (mis. "Gaji tercatat").
   static final taps = StreamController<String>.broadcast();
@@ -126,6 +127,26 @@ class NotificationService {
       body: 'Pembayaran sudah dicatat sebagai pengeluaran. Ketuk untuk cek.',
       payload: 'obl',
       notificationDetails: _oblDetails,
+    );
+  }
+
+  static Future<void> updateAvailable(String version, int build) async {
+    await init();
+    await _plugin.show(
+      id: _updateId,
+      title: 'Dompetku versi baru tersedia',
+      body: 'Versi $version (build $build) siap dipasang. Ketuk lalu pilih Perbarui di Beranda.',
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'app_update',
+          'Update aplikasi',
+          channelDescription: 'Pemberitahuan saat ada versi baru Dompetku',
+          importance: Importance.high,
+          priority: Priority.high,
+          color: Color(0xFFD4FF3A),
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
     );
   }
 

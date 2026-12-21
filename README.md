@@ -130,6 +130,15 @@ Beranda → **Cicilan & kewajiban** (atau Pengaturan → Cicilan & kewajiban). U
 - **Batas aman harian**: tagihan bulan ini disisihkan di muka, dan membayarnya tidak dihitung sebagai belanja hari ini.
 - Tersimpan di profil akun (ikut pindah HP), maksimal 20 kewajiban. Tidak perlu mengubah skema Supabase.
 
+## Teman & tabungan bersama
+
+Beranda → **Teman & tabungan bersama** (butuh login & internet, dan `supabase/schema.sql` terbaru).
+
+- **Kode teman** 8 karakter: bagikan ke teman, atau masukkan kode mereka. Teman harus menerima dulu.
+- **Saling semangat tanpa nominal**: yang dibagikan hanya nama panggilan, persen sisa uang bulan ini, jumlah hari hemat, hari mencatat, dan hari beruntun. Bisa dimatikan ("Bagikan statistik hemat").
+- **Tabungan bersama**: buat target (mis. Liburan Bali), ajak teman, tiap anggota setor/ambil; terlihat total, kekurangan, bagian per orang, dan setoran tiap anggota. Setoran bisa sekaligus dicatat sebagai pengeluaran dari rekeningmu.
+- Keamanan: data teman hanya bisa dibaca lewat fungsi server yang dibatasi (RLS), bukan tabel langsung. Email, saldo, dan transaksi tidak pernah dibagikan. Maks. 20 permintaan tertunda & 20 tabungan bersama per akun.
+
 ## Target
 
 **Beranda → Target → Buat target**, mis. 🏠 Beli rumah Rp 500 jt.

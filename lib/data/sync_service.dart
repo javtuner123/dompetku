@@ -264,6 +264,43 @@ class SyncService {
     });
   }
 
+  /// Jalankan [fn] dengan sesi login yang aktif (fitur online seperti Teman).
+  /// Melempar [OnlineError] bila belum login / server belum diatur.
+  static Future<T> online<T>(
+    Future<T> Function(SupabaseClient c, String userId) fn,
+  ) => _locked(() async {
+    final problem = _configProblem();
+    if (problem != null) throw OnlineError(problem);
+    final refresh = await SettingsStore.refreshToken();
+    if (refresh == null) throw const OnlineError('Masuk ke akun dulu untuk memakai fitur ini.');
+    final c = _client();
+    try {
+      final auth = await c.auth.setSession(refresh);
+      await SettingsStore.setRefreshToken(auth.session?.refreshToken ?? refresh);
+      final uid = auth.user?.id;
+      if (uid == null) throw const OnlineError('Sesi berakhir. Masuk lagi.');
+      final out = await fn(c, uid);
+      final rotated = c.auth.currentSession?.refreshToken;
+      if (rotated != null) await SettingsStore.setRefreshToken(rotated);
+      return out;
+    } on OnlineError {
+      rethrow;
+    } on PostgrestException catch (e) {
+      if (_isMissingSchema(e) || e.code == 'PGRST202') {
+        throw const OnlineError(
+          'Server belum diperbarui. Jalankan ulang supabase/schema.sql di Supabase.',
+        );
+      }
+      throw OnlineError('Server menolak permintaan (${e.code ?? 'error'}).');
+    } on AuthException {
+      throw const OnlineError('Sesi berakhir. Masuk lagi.');
+    } catch (_) {
+      throw const OnlineError('Tidak ada koneksi internet. Coba lagi nanti.');
+    } finally {
+      await c.dispose();
+    }
+  });
+
   /// Tabel/kolom belum ada di server (schema.sql versi lama).
   static bool _isMissingSchema(PostgrestException e) {
     const codes = {'PGRST204', 'PGRST205', '42P01', '42703'};
@@ -454,4 +491,13 @@ class SyncService {
       return SyncResult.failed;
     }
   }
+}
+
+
+/// Kesalahan fitur online, pesannya siap ditampilkan ke pengguna.
+class OnlineError implements Exception {
+  final String message;
+  const OnlineError(this.message);
+  @override
+  String toString() => message;
 }

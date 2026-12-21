@@ -15,6 +15,7 @@ import '../services/update_service.dart';
 import '../data/goals.dart';
 import '../data/obligations.dart';
 import '../services/obligation_service.dart';
+import '../services/friends_service.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
 import '../data/sync_service.dart';
@@ -268,6 +269,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     settings = await SettingsStore.load();
     pending = await LocalDb.instance.pendingCount();
     _recompute();
+    // Statistik untuk teman (tanpa nominal), dibatasi tiap 3 jam.
+    if (requiresLogin) {
+      unawaited(FriendsService.pushStats(FriendStats.of(insights)));
+    }
   }
 
   void _recompute() {
