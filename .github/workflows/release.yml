@@ -84,7 +84,13 @@ jobs:
           set -euo pipefail
           NOTES=$(printf '%s' "${MSG:-Pembaruan}" | head -n 5)
           printf '%s\n\nsha256: %s\n' "$NOTES" "${{ steps.build.outputs.sha }}" > notes.md
-          gh release create "build-${{ steps.build.outputs.build }}" dompetku.apk \
+          # update.json: dibaca aplikasi lewat github.com (tanpa batas API).
+          jq -n --argjson build "${{ steps.build.outputs.build }}" \
+            --arg version "${{ steps.build.outputs.version }}" \
+            --arg sha256 "${{ steps.build.outputs.sha }}" \
+            --arg notes "$NOTES" \
+            '{build: $build, version: $version, sha256: $sha256, notes: $notes}' > update.json
+          gh release create "build-${{ steps.build.outputs.build }}" dompetku.apk update.json \
             --title "Dompetku ${{ steps.build.outputs.version }} (build ${{ steps.build.outputs.build }})" \
             --notes-file notes.md --latest
 

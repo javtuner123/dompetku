@@ -41,4 +41,16 @@ void main() {
     final fake = 'b' * 64;
     expect(UpdateService.sha256FromNotes('sha256: $fake\nfix\n\nsha256: $sha'), sha);
   });
+
+  test('update.json: valid dibaca, rusak ditolak', () {
+    final sha = 'a' * 64;
+    final u = UpdateService.parseManifest(
+        {'build': 109, 'version': '1.0.0', 'sha256': sha, 'notes': 'Baru'}, 'x/y')!;
+    expect(u.build, 109);
+    expect(u.version, '1.0.0');
+    expect(u.apkUrl.toString(), 'https://github.com/x/y/releases/download/build-109/dompetku.apk');
+    expect(UpdateService.trustedUrl(u.apkUrl), true);
+    expect(UpdateService.parseManifest({'build': 109, 'sha256': 'abc'}, 'x/y'), isNull);
+    expect(UpdateService.parseManifest('x', 'x/y'), isNull);
+  });
 }

@@ -105,6 +105,9 @@ class UpdateService {
   }
 
   /// Cek rilis terbaru. [force] = abaikan jeda 6 jam (tombol "Cek update").
+  ///
+  /// Utama: aset `update.json` lewat github.com (tidak kena batas 60
+  /// permintaan/jam API GitHub yang dihitung per jaringan). Cadangan: API.
   static Future<UpdateInfo?> check({bool force = false}) async {
     if (!Env.hasUpdateRepo) return null;
     final p = await SharedPreferences.getInstance();
@@ -114,18 +117,30 @@ class UpdateService {
     }
     final cur = await current();
     if (cur == null) return null;
-    final res = await http.get(
-      Uri.https('api.github.com', '/repos/${Env.updateRepo}/releases/latest'),
-      headers: {'Accept': 'application/vnd.github+json'},
-    ).timeout(const Duration(seconds: 15));
+    String? raw;
+    UpdateInfo? info;
+    final manifest = await _getTrusted(Uri.https(
+        'github.com', '/${Env.updateRepo}/releases/latest/download/update.json'));
+    if (manifest != null) {
+      info = parseManifest(jsonDecode(manifest), Env.updateRepo);
+      if (info != null) raw = jsonEncode({'manifest': jsonDecode(manifest)});
+    }
+    if (info == null) {
+      final res = await http.get(
+        Uri.https('api.github.com', '/repos/${Env.updateRepo}/releases/latest'),
+        headers: {'Accept': 'application/vnd.github+json'},
+      ).timeout(const Duration(seconds: 15));
+      // Gagal (mis. batas API): jangan tunda 6 jam, coba lagi saat dibuka.
+      if (res.statusCode != 200) return _cached(p);
+      info = parseRelease(jsonDecode(res.body) as Map<String, dynamic>);
+      raw = res.body;
+    }
     await p.setInt(_kChecked, now);
-    if (res.statusCode != 200) return null;
-    final info = parseRelease(jsonDecode(res.body) as Map<String, dynamic>);
     if (info == null || info.build <= cur.code) {
       await p.remove('update_cache');
       return null;
     }
-    await p.setString('update_cache', res.body);
+    await p.setString('update_cache', raw!);
     // Notifikasi sekali per versi baru.
     if ((p.getInt('update_notified') ?? 0) < info.build) {
       await p.setInt('update_notified', info.build);
@@ -136,12 +151,62 @@ class UpdateService {
     return info;
   }
 
+  /// Baca `update.json` dari rilis. Null bila tidak valid.
+  static UpdateInfo? parseManifest(Object? j, String repo) {
+    if (j is! Map) return null;
+    final build = j['build'];
+    final sha = '${j['sha256'] ?? ''}'.toLowerCase();
+    if (build is! num || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha)) return null;
+    final version = '${j['version'] ?? ''}';
+    return UpdateInfo(
+      version: RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version) ? version : '${build.toInt()}',
+      build: build.toInt(),
+      notes: '${j['notes'] ?? ''}'.trim(),
+      apkUrl: Uri.https('github.com', '/$repo/releases/download/build-${build.toInt()}/dompetku.apk'),
+      size: 0,
+      sha256: sha,
+    );
+  }
+
+  /// GET kecil (maks. 64 KB) dengan redirect manual ke host tepercaya saja.
+  static Future<String?> _getTrusted(Uri url) async {
+    final client = http.Client();
+    try {
+      var u = url;
+      for (var i = 0; i < 5; i++) {
+        final req = http.Request('GET', u)..followRedirects = false;
+        final res = await client.send(req).timeout(const Duration(seconds: 15));
+        if (res.isRedirect) {
+          final next = u.resolve(res.headers['location'] ?? '');
+          if (!trustedUrl(next)) return null;
+          u = next;
+          continue;
+        }
+        if (res.statusCode != 200) return null;
+        final bytes = <int>[];
+        await for (final c in res.stream.timeout(const Duration(seconds: 15))) {
+          bytes.addAll(c);
+          if (bytes.length > 64 * 1024) return null;
+        }
+        return utf8.decode(bytes);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   static Future<UpdateInfo?> _cached(SharedPreferences p) async {
     final raw = p.getString('update_cache');
     final cur = await current();
     if (raw == null || cur == null) return null;
     try {
-      final info = parseRelease(jsonDecode(raw) as Map<String, dynamic>);
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final info = j.containsKey('manifest')
+          ? parseManifest(j['manifest'], Env.updateRepo)
+          : parseRelease(j);
       return info != null && info.build > cur.code ? info : null;
     } catch (_) {
       return null;
