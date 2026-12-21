@@ -192,6 +192,9 @@ class _AddSheetState extends State<AddSheet> {
       quick.text = t;
       quick.selection = TextSelection.collapsed(offset: t.length);
       _onQuick(t);
+      // Kalimat utang/piutang: langsung tampilkan untuk dicek.
+      final d = _debt;
+      if (d != null && _multi.isEmpty) await _confirmDebt(d, amt: d.amount, heard: t);
     } on VoiceUnavailable {
       m.showSnackBar(
         const SnackBar(
@@ -226,10 +229,8 @@ class _AddSheetState extends State<AddSheet> {
           width: double.infinity,
           child: FilledButton(
             style: FilledButton.styleFrom(backgroundColor: c, foregroundColor: Colors.black),
-            onPressed: amt > 0 ? () => _saveDebt(d, amt) : null,
-            child: Text(amt > 0
-                ? (d.payment ? 'Catat pembayaran' : 'Simpan ke Utang & piutang')
-                : 'Sebutkan nominalnya'),
+            onPressed: () => _confirmDebt(d, amt: amt),
+            child: const Text('Cek & simpan ke Utang & piutang'),
           ),
         ),
         const SizedBox(height: 4),
@@ -239,15 +240,18 @@ class _AddSheetState extends State<AddSheet> {
     );
   }
 
-  Future<void> _saveDebt(DebtIntent d, int amt) async {
-    final st = context.read<AppState>();
-    final m = ScaffoldMessenger.of(context);
+  /// Tampilkan hasil bacaan untuk dicek (nama, arah, nominal) dulu.
+  Future<void> _confirmDebt(DebtIntent d, {int? amt, String? heard}) async {
     final nav = Navigator.of(context);
-    final msg = d.payment
-        ? await payDebtIntent(st, d.kind, d.person, amt)
-        : await saveDebtIntent(st, d.kind, d.person, amt);
-    nav.pop();
-    m.showSnackBar(SnackBar(content: Text(msg)));
+    final saved = await showDebtEditor(
+      context,
+      kind: d.kind,
+      person: d.person,
+      amount: (amt ?? 0) > 0 ? amt : null,
+      payment: d.payment,
+      heard: heard ?? quick.text.trim(),
+    );
+    if (saved && mounted) nav.pop();
   }
 
   bool get _multiReady =>

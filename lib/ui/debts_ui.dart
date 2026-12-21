@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/debts.dart';
+import '../services/debt_parser.dart';
 import '../state/app_state.dart';
 import 'accounts.dart' show RupiahFormatter;
 import 'components.dart';
@@ -263,79 +264,171 @@ class _DebtsScreenState extends State<DebtsScreen> {
       );
 }
 
-/// Catat utang/piutang baru.
-Future<void> showDebtEditor(BuildContext context,
-    {DebtKind kind = DebtKind.utang, String person = '', int? amount}) async {
+/// Catat / konfirmasi utang, piutang, atau pembayarannya.
+///
+/// Dipakai untuk input manual dan untuk mengecek hasil suara: arah
+/// (siapa berutang ke siapa), nama, dan nominal bisa diperbaiki dulu.
+/// Mengembalikan true bila tersimpan.
+Future<bool> showDebtEditor(
+  BuildContext context, {
+  DebtKind kind = DebtKind.utang,
+  String person = '',
+  int? amount,
+  bool payment = false,
+  String? heard, // kalimat asli dari suara/ketik, untuk ditampilkan
+}) async {
   final st = context.read<AppState>();
   final m = ScaffoldMessenger.maybeOf(context);
-  final name = TextEditingController(text: person);
+  final known = {
+    for (final d in st.debts) Debt.key(d.person): d.person,
+  }.values.toList();
+  // Samakan dengan nama yang sudah ada bila mirip ("Andy" -> "Andi").
+  final match = DebtParser.closestName(person, known);
+  final corrected = match != null && match != person ? person : null;
+  var k = payment ? resolvePaymentKind(st.debts, match ?? person, kind) : kind;
+  var pay = payment;
+  final name = TextEditingController(text: match ?? person);
+  int remainingFor(String n, DebtKind kk) => groupDebts(st.debts, kk)
+      .where((p) => Debt.key(p.name) == Debt.key(n))
+      .fold(0, (a, p) => a + p.remaining);
+  final startAmount = amount ?? (pay ? remainingFor(name.text, k) : null);
+  final fmt = NumberFormat.decimalPattern('id_ID');
   final value = TextEditingController(
-      text: amount == null ? '' : NumberFormat.decimalPattern('id_ID').format(amount));
+      text: startAmount == null || startAmount <= 0 ? '' : fmt.format(startAmount));
   final note = TextEditingController();
-  var k = kind;
+
   final ok = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: C.surface,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
-    builder: (c) => StatefulBuilder(
-      builder: (c, set) => Padding(
+    builder: (c) => StatefulBuilder(builder: (c, set) {
+      final n = name.text.trim();
+      final v = int.tryParse(value.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+      final who = n.isEmpty ? 'Siapa?' : n;
+      final summary = switch ((pay, k)) {
+        (false, DebtKind.utang) => 'Aku berutang ke $who',
+        (false, DebtKind.piutang) => '$who berutang ke aku',
+        (true, DebtKind.utang) => 'Aku bayar utang ke $who',
+        (true, DebtKind.piutang) => '$who bayar utangnya ke aku',
+      };
+      final open = pay ? remainingFor(n, k) : 0;
+      final suggestions = <String>{
+        ...groupDebts(st.debts, k).where((p) => !p.settled).map((p) => p.name),
+        if (!pay) ...known,
+      }.where((x) => Debt.key(x) != Debt.key(n)).take(8).toList();
+      Widget mode(String label, bool p, DebtKind kk) => ChoiceChip(
+            label: Text(label),
+            selected: pay == p && k == kk,
+            onSelected: (_) => set(() {
+              pay = p;
+              k = kk;
+            }),
+          );
+      return Padding(
         padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Catat utang / piutang', style: T.display(20)),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, children: [
-              ChoiceChip(
-                label: const Text('Aku berutang'),
-                selected: k == DebtKind.utang,
-                onSelected: (_) => set(() => k = DebtKind.utang),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(heard == null ? 'Catat utang / piutang' : 'Cek dulu sebelum disimpan',
+                  style: T.display(20)),
+              if (heard != null) ...[
+                const SizedBox(height: 6),
+                IconLabel(Icons.mic_rounded, '"$heard"',
+                    style: T.body(12.5, color: C.muted)),
+              ],
+              const SizedBox(height: 12),
+              // Kalimat ringkas yang mudah dicek
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: debtColor(k).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: debtColor(k).withValues(alpha: 0.4)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(summary, style: T.display(18, color: n.isEmpty ? C.peach : C.text)),
+                  const SizedBox(height: 2),
+                  Text(v > 0 ? rp(v) : 'Nominal belum diisi',
+                      style: T.body(15, weight: FontWeight.w600, color: debtColor(k))),
+                  if (pay && n.isNotEmpty)
+                    Text(open > 0 ? 'Sisa sekarang ${rp(open)}' : 'Belum ada catatan yang belum lunas untuk $n',
+                        style: T.body(12, color: open > 0 ? C.muted : C.peach)),
+                ]),
               ),
-              ChoiceChip(
-                label: const Text('Dia berutang ke aku'),
-                selected: k == DebtKind.piutang,
-                onSelected: (_) => set(() => k = DebtKind.piutang),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                mode('Aku berutang', false, DebtKind.utang),
+                mode('Dia berutang ke aku', false, DebtKind.piutang),
+                mode('Aku bayar utang', true, DebtKind.utang),
+                mode('Dia bayar ke aku', true, DebtKind.piutang),
+              ]),
+              const SizedBox(height: 12),
+              TextField(
+                controller: name,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.words,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(
+                  labelText: k == DebtKind.utang ? 'Nama orang yang meminjamkan' : 'Nama orang yang berutang',
+                  counterText: '',
+                ),
               ),
-            ]),
-            const SizedBox(height: 10),
-            TextField(
-              controller: name,
-              maxLength: 40,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(hintText: 'Nama orang', counterText: ''),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: value,
-              keyboardType: TextInputType.number,
-              inputFormatters: [RupiahFormatter()],
-              style: T.display(20),
-              decoration: const InputDecoration(hintText: 'Nominal', prefixText: 'Rp '),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: note,
-              maxLength: 60,
-              decoration: const InputDecoration(hintText: 'Catatan (opsional)', counterText: ''),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: C.lime, foregroundColor: Colors.black),
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('Simpan'),
+              if (corrected != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('Terdengar "$corrected", disamakan dengan $match yang sudah ada.',
+                      style: T.body(12, color: C.muted)),
+                ),
+              if (suggestions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final x in suggestions)
+                    ActionChip(
+                      label: Text(x),
+                      onPressed: () => set(() => name.text = x),
+                    ),
+                ]),
+              ],
+              const SizedBox(height: 8),
+              TextField(
+                controller: value,
+                keyboardType: TextInputType.number,
+                inputFormatters: [RupiahFormatter()],
+                onChanged: (_) => set(() {}),
+                style: T.display(20),
+                decoration: const InputDecoration(labelText: 'Nominal', prefixText: 'Rp '),
               ),
-            ),
-          ],
+              if (!pay) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: note,
+                  maxLength: 60,
+                  decoration: const InputDecoration(labelText: 'Catatan (opsional)', counterText: ''),
+                ),
+              ],
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: C.lime, foregroundColor: Colors.black),
+                  onPressed: n.isEmpty || v <= 0 ? null : () => Navigator.pop(c, true),
+                  child: Text(n.isEmpty
+                      ? 'Isi nama dulu'
+                      : (v <= 0 ? 'Isi nominal dulu' : 'Benar, simpan')),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    ),
+      );
+    }),
   );
   final n = name.text.trim();
   final v = int.tryParse(value.text.replaceAll(RegExp(r'[^0-9]'), ''));
@@ -343,13 +436,12 @@ Future<void> showDebtEditor(BuildContext context,
   name.dispose();
   value.dispose();
   note.dispose();
-  if (ok != true) return;
-  if (n.isEmpty || v == null || v <= 0 || v > 1000000000000) {
-    m?.showSnackBar(const SnackBar(content: Text('Isi nama dan nominal.')));
-    return;
-  }
-  final saved = await saveDebtIntent(st, k, n, v, note: nt);
-  m?.showSnackBar(SnackBar(content: Text(saved)));
+  if (ok != true || n.isEmpty || v == null || v <= 0 || v > 1000000000000) return false;
+  final msg = pay
+      ? await payDebtIntent(st, k, n, v)
+      : await saveDebtIntent(st, k, n, v, note: nt);
+  m?.showSnackBar(SnackBar(content: Text(msg)));
+  return true;
 }
 
 /// Simpan utang/piutang baru; kembalikan pesan untuk pengguna.

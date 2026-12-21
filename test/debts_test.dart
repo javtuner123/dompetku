@@ -41,6 +41,36 @@ void main() {
       check('Rina balikin 10rb', DebtKind.piutang, 'Rina', 10000, payment: true);
     });
 
+    test('bahasa santai', () {
+      check('ada orang utang ke saya atas nama Andi dengan nominal 500 rb',
+          DebtKind.piutang, 'Andi', 500000);
+      check('tadi si Andi minjem duit gue 500rb', DebtKind.piutang, 'Andi', 500000);
+      check('Andi ngutang 500 ribu ke aku kemarin', DebtKind.piutang, 'Andi', 500000);
+      check('uang saya dipinjam Rina 200rb', DebtKind.piutang, 'Rina', 200000);
+      check('temen gue namanya Doni pinjam 100rb', DebtKind.piutang, 'Doni', 100000);
+      check('Andi punya utang ke aku 300rb', DebtKind.piutang, 'Andi', 300000);
+      check('Andi utang buat beli bensin ke saya 50rb', DebtKind.piutang, 'Andi', 50000);
+      check('aku punya utang sama pak Joko 1 juta', DebtKind.utang, 'Pak Joko', 1000000);
+      check('gue dipinjemin Sari 150rb', DebtKind.utang, 'Sari', 150000);
+      check('ditalangin Bima makan 75rb', DebtKind.utang, 'Bima', 75000);
+      check('utangku ke Andi 500rb', DebtKind.utang, 'Andi', 500000);
+      check('aku utang ke Andi 50rb bayar minggu depan', DebtKind.utang, 'Andi', 50000);
+      check('kasih Dodi 100rb nanti dibalikin', DebtKind.piutang, 'Dodi', 100000);
+      check('saya kasih pinjaman ke Tono 250rb', DebtKind.piutang, 'Tono', 250000);
+      check('kasbon ke bos 500rb', DebtKind.utang, 'Bos', 500000);
+      check('Andi udah balikin uangku 200rb', DebtKind.piutang, 'Andi', 200000, payment: true);
+      check('saya lunasin utang ke Andi', DebtKind.utang, 'Andi', null, payment: true);
+      check('utangnya Rina udah dicicil 100rb', DebtKind.piutang, 'Rina', 100000, payment: true);
+    });
+
+    test('nama mirip dicocokkan ke nama yang sudah ada', () {
+      expect(DebtParser.closestName('Andy', ['Andi', 'Budi']), 'Andi');
+      expect(DebtParser.closestName('Pak Joko', ['Joko']), isNull);
+      expect(DebtParser.closestName('Joko', ['Pak Joko']), isNull);
+      expect(DebtParser.closestName('budi', ['Budi']), 'Budi');
+      expect(DebtParser.closestName('Zaki', ['Andi']), isNull);
+    });
+
     test('transaksi biasa tidak dianggap utang', () {
       expect(DebtParser.parse('makan siang 25rb'), isNull);
       expect(DebtParser.parse('bayar listrik 300rb'), isNull);
