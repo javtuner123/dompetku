@@ -368,20 +368,13 @@ class QuickParser {
   }) {
     var text = SpokenText.normalize(input.trim());
 
-    // ---- Rekening: nama terpanjang yang muncul sebagai kata utuh ----
+    // ---- Rekening: nama lengkap, atau kata khasnya ("mandiri" untuk
+    // "Bank Mandiri"), yang muncul sebagai kata utuh ----
     String? accountId;
-    final byLen = [...accounts]
-      ..sort((a, b) => b.$2.length.compareTo(a.$2.length));
-    for (final (id, name) in byLen) {
-      final n = name.trim().toLowerCase();
-      if (n.isEmpty) continue;
-      final m = RegExp(
-        '(?:\\b(?:pakai|pake|via|dari|lewat|ke|di)\\s+)?(?<![a-z0-9])${RegExp.escape(n)}(?![a-z0-9])',
-      ).firstMatch(text.toLowerCase());
-      if (m == null) continue;
-      accountId = id;
-      text = '${text.substring(0, m.start)} ${text.substring(m.end)}'.trim();
-      break;
+    final found = findAccount(text, accounts);
+    if (found != null) {
+      accountId = found.id;
+      text = '${text.substring(0, found.start)} ${text.substring(found.end)}'.trim();
     }
     final lower = text.toLowerCase();
 
@@ -479,6 +472,61 @@ class QuickParser {
   /// "kopi 20 ribu terus dapat bonus 500 ribu" -> 2 transaksi.
   /// Potongan tanpa nominal digabung ke tetangganya, jadi
   /// "makan sama teman 50 ribu" tetap 1 transaksi.
+  // Kata umum di nama rekening yang tidak khas (tidak dipakai sendirian).
+  static const _genericAccWords = {
+    'bank', 'rekening', 'rek', 'tabungan', 'utama', 'pribadi', 'gaji', 'akun',
+    'kartu', 'debit', 'kredit', 'saving', 'savings', 'payroll', 'my', 'ku',
+    'saya', 'dan', 'digital', 'syariah', 'mobile', 'm', 'wallet', 'e',
+    'pay', 'card', 'account', 'tahapan', 'harian', 'biasa', 'baru', 'lama',
+  };
+  static const _cashWords = {'tunai', 'cash', 'dompet', 'kontan'};
+
+  /// Sebutan rekening -> id. Kata yang dimiliki >1 rekening dilewati.
+  static List<(String, String)> accountAliases(List<(String, String)> accounts) {
+    final out = <(String, String)>[];
+    final wordOwners = <String, Set<String>>{};
+    for (final (id, name) in accounts) {
+      final n = name.trim().toLowerCase();
+      if (n.isEmpty) continue;
+      out.add((id, n));
+      final joined = n.replaceAll(RegExp(r'[\s_-]+'), '');
+      if (joined != n && joined.length >= 3) out.add((id, joined)); // "go pay"
+      final words = n.split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3 &&
+          !_genericAccWords.contains(w));
+      for (final w in words) {
+        (wordOwners[w] ??= {}).add(id);
+      }
+      if (n.split(RegExp(r'[^a-z0-9]+')).any(_cashWords.contains)) {
+        for (final w in _cashWords) {
+          (wordOwners[w] ??= {}).add(id);
+        }
+      }
+    }
+    for (final e in wordOwners.entries) {
+      if (e.value.length == 1) out.add((e.value.first, e.key));
+    }
+    // sebutan terpanjang dicoba dulu
+    out.sort((a, b) => b.$2.length.compareTo(a.$2.length));
+    return out;
+  }
+
+  /// Cari rekening yang disebut di [text] (beserta "pakai/via/dari ...").
+  static ({String id, int start, int end})? findAccount(
+      String text, List<(String, String)> accounts) {
+    final lower = text.toLowerCase();
+    // ucapan sering dipisah: "go pay", "shopee pay", "b c a"
+    for (final (id, alias) in accountAliases(accounts)) {
+      final pattern = alias.length <= 10 && !alias.contains(' ')
+          ? alias.split('').map(RegExp.escape).join(r'\s?')
+          : RegExp.escape(alias).replaceAll(' ', r'\s*');
+      final m = RegExp(
+        '(?:\\b(?:pakai|pake|via|dari|lewat|ke|di|rekening|rek|bank)\\s+)*(?<![a-z0-9])$pattern(?![a-z0-9])',
+      ).firstMatch(lower);
+      if (m != null) return (id: id, start: m.start, end: m.end);
+    }
+    return null;
+  }
+
   static List<QuickParse> parseMany(
     String input, {
     TxType defaultType = TxType.expense,
@@ -491,8 +539,53 @@ class QuickParser {
     );
     return [
       for (final p in pieces)
-        parse(p, defaultType: defaultType, accounts: accounts),
+        for (final q in _splitByAmounts(p, accounts))
+          parse(q, defaultType: defaultType, accounts: accounts),
     ];
+  }
+
+  /// Suara tidak punya koma: "sarapan 10rb bca makan siang 20rb mandiri".
+  /// Potong setelah tiap nominal (beserta rekening yang menyusul langsung).
+  static List<String> _splitByAmounts(
+      String text, List<(String, String)> accounts) {
+    final lower = text.toLowerCase();
+    final amts = [
+      for (final m in _amountRe.allMatches(lower))
+        if (m.group(1) != null ||
+            m.group(3) != null ||
+            (_value(m.group(2)!, null) ?? 0) >= 1000)
+          m,
+    ];
+    if (amts.length < 2) return [text];
+    final cuts = <int>[];
+    var segStart = 0;
+    for (var i = 0; i < amts.length - 1; i++) {
+      var cut = amts[i].end;
+      // rekening tepat sesudah nominal ikut transaksi ini, kecuali
+      // transaksi ini sudah menyebut rekening sendiri.
+      final hasAcc = findAccount(text.substring(segStart, cut), accounts) != null;
+      if (!hasAcc) {
+        final rest = text.substring(cut, amts[i + 1].start);
+        final acc = findAccount(rest, accounts);
+        if (acc != null && rest.substring(0, acc.start).trim().isEmpty) {
+          cut += acc.end;
+        }
+      }
+      // harus ada kata (bukan cuma rekening) sebelum nominal berikutnya
+      final between = text.substring(cut, amts[i + 1].start);
+      if (!RegExp(r'[a-zA-Z]{2,}').hasMatch(between)) continue;
+      cuts.add(cut);
+      segStart = cut;
+    }
+    if (cuts.isEmpty) return [text];
+    final out = <String>[];
+    var last = 0;
+    for (final c in cuts) {
+      out.add(text.substring(last, c).trim());
+      last = c;
+    }
+    out.add(text.substring(last).trim());
+    return out..removeWhere((x) => x.isEmpty);
   }
 
   static int? _value(String num, String? unit) {

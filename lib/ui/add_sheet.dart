@@ -67,6 +67,8 @@ class _AddSheetState extends State<AddSheet> {
   bool _typeManual = false; // user memilih jenis sendiri -> jangan ditimpa
   /// >1 transaksi dalam satu kalimat (mis. dari suara).
   List<QuickParse> _multi = const [];
+  /// Rekening per transaksi di [_multi] (bisa diganti user).
+  List<String?> _multiAcc = const [];
   /// Kalimat terbaca sebagai utang/piutang (mis. "utang Budi 50rb").
   DebtIntent? _debt;
 
@@ -104,6 +106,7 @@ class _AddSheetState extends State<AddSheet> {
     final r = many.first;
     setState(() {
       _multi = many.length > 1 ? many : const [];
+      _multiAcc = [for (final p in _multi) p.accountId];
       if (!_accManual) accountId = r.accountId ?? st.activeDefaultAccountId;
       digits = r.amount == null ? '' : '${r.amount}';
       if (!_typeManual && type != r.type) {
@@ -266,14 +269,15 @@ class _AddSheetState extends State<AddSheet> {
     final at = sameDay(date, now)
         ? now
         : DateTime(date.year, date.month, date.day, 12);
-    for (final p in _multi) {
+    for (var i = 0; i < _multi.length; i++) {
+      final p = _multi[i];
       await st.add(
         type: p.type,
         amount: p.amount!,
         category: p.category,
         note: p.note,
         at: at,
-        accountId: p.accountId ?? accountId,
+        accountId: _multiAcc[i] ?? accountId,
       );
     }
     if (mounted) {
@@ -283,6 +287,56 @@ class _AddSheetState extends State<AddSheet> {
         SnackBar(content: Text('${_multi.length} transaksi tersimpan')),
       );
     }
+  }
+
+  /// Rekening satu baris: hasil suara, atau rekening utama bila tidak disebut.
+  Widget _accChip(int i) {
+    final st = context.read<AppState>();
+    final id = _multiAcc[i] ?? accountId;
+    final acc = st.accounts.where((a) => a.id == id).firstOrNull;
+    final spoken = _multiAcc[i] != null;
+    return GestureDetector(
+      onTap: () async {
+        final picked = await showModalBottomSheet<String>(
+          context: context,
+          backgroundColor: C.surface,
+          shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+          builder: (c) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const SizedBox(height: 12),
+              Text('Potong dari rekening', style: T.display(18)),
+              for (final a in st.accounts)
+                ListTile(
+                  leading: Icon(AppIcons.of(a.icon), color: C.text),
+                  title: Text(a.name, style: T.body(15)),
+                  trailing: a.id == id
+                      ? const Icon(Icons.check_rounded, color: C.lime)
+                      : null,
+                  onTap: () => Navigator.pop(c, a.id),
+                ),
+            ]),
+          ),
+        );
+        if (picked != null) {
+          setState(() => _multiAcc = [..._multiAcc]..[i] = picked);
+        }
+      },
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 96),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: spoken ? C.lime.withValues(alpha: 0.15) : C.surface,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          acc?.name ?? 'Rekening',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: T.label(11.5, color: spoken ? C.lime : C.muted),
+        ),
+      ),
+    );
   }
 
   Widget _multiList() => Container(
@@ -299,7 +353,7 @@ class _AddSheetState extends State<AddSheet> {
           style: T.label(12.5, color: C.muted),
         ),
         const SizedBox(height: 8),
-        for (final p in _multi)
+        for (final (i, p) in _multi.indexed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
@@ -318,6 +372,10 @@ class _AddSheetState extends State<AddSheet> {
                     style: T.body(14.5),
                   ),
                 ),
+                if (context.read<AppState>().accounts.isNotEmpty) ...[
+                  _accChip(i),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   '${p.type == TxType.income ? '+' : '−'}${rp(p.amount ?? 0)}',
                   style: T.label(
@@ -330,7 +388,7 @@ class _AddSheetState extends State<AddSheet> {
           ),
         const SizedBox(height: 4),
         Text(
-          'Mau ubah satu per satu? Simpan, lalu ketuk transaksinya di Riwayat.',
+          'Ketuk nama rekening untuk menggantinya. Ubah detail lain lewat Riwayat setelah disimpan.',
           style: T.label(11.5, color: C.faint),
         ),
       ],
