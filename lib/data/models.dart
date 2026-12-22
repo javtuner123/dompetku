@@ -32,11 +32,17 @@ const expenseCategories = [
 ];
 
 const incomeCategories = [
-  Category('gaji', 'Gaji', C.lime, TxType.income),
+  Category('gaji', 'Gaji', C.accent, TxType.income),
   Category('freelance', 'Freelance', C.mint, TxType.income),
   Category('bonus', 'Bonus', C.peach, TxType.income),
   Category('investasi', 'Hasil Investasi', C.sky, TxType.income),
   Category('masuk_lain', 'Lainnya', C.lavender, TxType.income),
+];
+
+/// Dicatat oleh fitur Utang & piutang; tidak ditawarkan di form transaksi.
+const debtCategories = [
+  Category('bayar_utang', 'Bayar utang', C.coral, TxType.expense),
+  Category('piutang_kembali', 'Piutang kembali', C.mint, TxType.income),
 ];
 
 bool isValidCategory(String key, TxType type) =>
@@ -47,6 +53,7 @@ bool isValidCategory(String key, TxType type) =>
 Category categoryOf(String key) => [
   ...expenseCategories,
   ...incomeCategories,
+  ...debtCategories,
 ].firstWhere((c) => c.key == key, orElse: () => expenseCategories.last);
 
 class Txn {

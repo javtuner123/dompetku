@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../data/debts.dart';
 import '../data/models.dart';
 import '../services/insights.dart';
 import '../state/app_state.dart';
@@ -39,11 +40,11 @@ class HomeScreen extends StatelessWidget {
                 : 'Selamat malam';
 
     return RefreshIndicator(
-      color: C.lime,
+      color: C.accent,
       backgroundColor: C.surface,
       onRefresh: () => st.sync(full: true),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
           // Header
           Row(children: [
@@ -52,157 +53,62 @@ class HomeScreen extends StatelessWidget {
                 Text(dayLabel(DateTime.now()), style: T.label(13)),
                 const SizedBox(height: 4),
                 Text('$greet${st.settings.name.isEmpty ? '' : ', ${st.settings.name}'}',
-                    style: T.display(24)),
+                    style: T.display(22)),
               ]),
             ),
-            if (ins.streak > 0) ...[
-              Chip2('${ins.streak}',
-                  icon: Icons.local_fire_department_rounded, bg: C.surface2, fg: C.peach),
-              const SizedBox(width: 8),
-            ],
-            Pressable(
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SettingsScreen())),
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: const BoxDecoration(
-                    color: C.surface2, shape: BoxShape.circle),
-                child: Icon(
-                  st.syncState == SyncState.syncing ? Icons.sync_rounded : Icons.settings_rounded,
-                  size: 20,
-                  color: C.text,
-                ),
+            IconButton(
+              tooltip: 'Pengaturan',
+              onPressed: () => _open(context, const SettingsScreen()),
+              icon: Icon(
+                st.syncState == SyncState.syncing
+                    ? Icons.sync_rounded
+                    : Icons.settings_rounded,
+                color: C.muted,
               ),
             ),
           ]),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
           const UpdateCard(),
+          _Money(ins: ins),
+          const SizedBox(height: 22),
+          _Today(ins: ins, onTap: () => goTo(1)),
 
-          // HERO — kartu lime besar
-          _Hero(ins: ins),
-          const SizedBox(height: 12),
-
-          // Bento row: ring hari ini + pemasukan/pengeluaran
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(
-                flex: 11,
-                child: Bento(
-                  onTap: () => goTo(1),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Hari ini', style: T.label(13)),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Ring(
-                        value: ins.todayProgress,
-                        size: 112,
-                        color: C.lavender,
-                        center: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Text(rpShort(ins.todayExpense), style: T.display(19)),
-                          Text(
-                              ins.safeDaily > 0
-                                  ? 'dari ${rpShort(ins.safeDaily)}'
-                                  : 'belum ada batas',
-                              style: T.label(10.5)),
-                        ]),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Builder(builder: (_) {
-                        final (icon, label) =
-                            ins.safeDaily == 0 && ins.monthIncome == 0 && ins.s.monthlyBudget == 0
-                                ? (Icons.tune_rounded, 'Atur budget')
-                                : ins.todayProgress > 1
-                                    ? (Icons.warning_amber_rounded, 'Lewat batas')
-                                    : ins.todayProgress > 0.8
-                                        ? (Icons.hourglass_bottom_rounded, 'Hampir habis')
-                                        : (Icons.check_circle_rounded, 'Masih aman');
-                        return Chip2(
-                        label,
-                        icon: icon,
-                        bg: ins.todayProgress > 1
-                            ? C.coral.withValues(alpha: 0.18)
-                            : C.lavender.withValues(alpha: 0.14),
-                        fg: ins.todayProgress > 1 ? C.coral : C.lavender,
-                      );
-                      }),
-                    ),
-                  ]),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 10,
-                child: Column(children: [
-                  Expanded(
-                    child: _MiniStat(
-                      label: 'Pemasukan',
-                      value: ins.monthIncome,
-                      icon: '↓',
-                      color: C.mint,
-                      onTap: () => _openHistory(context, TxType.income),
-                    ),
+          if (st.obligations.attention.isNotEmpty) ...[
+            const SectionTitle('Perlu dibayar'),
+            Bento(
+              padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+              child: Column(children: [
+                for (final s in st.obligations.attention.take(3))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: DueRow(s),
                   ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: _MiniStat(
-                      label: 'Pengeluaran',
-                      value: ins.monthExpense,
-                      icon: '↑',
-                      color: C.coral,
-                      onTap: () => _openHistory(context, TxType.expense),
-                    ),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
+              ]),
+            ),
+          ],
 
           SectionTitle('Rekening',
-              action: 'Kelola →',
-              onAction: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
+              action: 'Kelola',
+              onAction: () => _open(context, const AccountsScreen())),
           const AccountsCard(),
 
-          SectionTitle('Cicilan & kewajiban',
-              action: st.settings.obligations.isEmpty ? null : 'Semua →',
-              onAction: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ObligationsScreen()))),
-          const ObligationsCard(),
-
-          const SharedGoalsCard(),
-          const SizedBox(height: 10),
-          const DebtsCard(),
-
-          SectionTitle('Target',
-              action: st.settings.goals.isEmpty ? null : 'Semua →',
-              onAction: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const GoalsScreen()))),
-          const GoalsCard(),
+          const SectionTitle('Rencana & kewajiban'),
+          const _Plans(),
 
           if (!st.widgetInstalled) ...[
             const SizedBox(height: 12),
             Bento(
-              gradient: LinearGradient(colors: [
-                C.lime.withValues(alpha: 0.18),
-                C.surface,
-              ]),
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SettingsScreen())),
+              onTap: () => _open(context, const SettingsScreen()),
               child: Row(children: [
-                const IconTile(Icons.widgets_rounded, color: C.sky),
-                const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Pasang shortcut Dompetku', style: T.display(16)),
-                    const SizedBox(height: 2),
-                    Text('Catat pemasukan & pengeluaran langsung dari home screen.',
-                        style: T.body(12.5, color: C.muted)),
+                    Text('Catat tanpa membuka aplikasi',
+                        style: T.body(15, weight: FontWeight.w600)),
+                    Text('Pasang shortcut Dompetku di layar depan HP.',
+                        style: T.body(13.5, color: C.muted)),
                   ]),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 26, color: C.lime),
+                const Icon(Icons.chevron_right_rounded, color: C.faint),
               ]),
             ),
           ],
@@ -210,50 +116,41 @@ class HomeScreen extends StatelessWidget {
           // Rekomendasi teratas
           if (advice.isNotEmpty) ...[
             SectionTitle('Saran untukmu',
-                action: 'Semua →', onAction: () => goTo(3)),
-            AdviceCard(advice.first, highlight: true),
+                action: 'Semua', onAction: () => goTo(3)),
+            AdviceCard(advice.first),
           ],
 
-          SectionTitle('Transaksi terakhir',
-              action: recent.isEmpty ? null : 'Audit →', onAction: () => goTo(1)),
-          if (st.txns.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(0, 0, 0, 10),
-              child: Row(children: [
-                Text('Tampilkan', style: T.label(12)),
-                const SizedBox(width: 8),
-                for (final n in AppState.recentLimits) ...[
-                  GestureDetector(
-                    onTap: () => st.setRecentLimit(n),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: st.recentLimit == n ? C.lime : C.surface2,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(n == 0 ? 'Semua' : '$n',
-                          style: T.label(12.5,
-                              color: st.recentLimit == n ? Colors.black : C.text)),
-                    ),
+          Padding(
+            padding: const EdgeInsets.only(top: 22, bottom: 4),
+            child: Row(children: [
+              Expanded(child: Text('Transaksi terakhir', style: T.display(17))),
+              if (st.txns.isNotEmpty)
+                PopupMenuButton<int>(
+                  tooltip: 'Jumlah yang ditampilkan',
+                  initialValue: st.recentLimit,
+                  onSelected: st.setRecentLimit,
+                  itemBuilder: (_) => [
+                    for (final n in AppState.recentLimits)
+                      PopupMenuItem(
+                          value: n,
+                          child: Text(n == 0 ? 'Semua transaksi' : '$n terakhir')),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    child: Row(children: [
+                      Text(st.recentLimit == 0 ? 'Semua' : '${st.recentLimit} terakhir',
+                          style: T.body(14, weight: FontWeight.w600, color: C.accent)),
+                      const Icon(Icons.expand_more_rounded, size: 20, color: C.accent),
+                    ]),
                   ),
-                  const SizedBox(width: 6),
-                ],
-              ]),
-            ),
-          if (recent.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-              child: Text(
-                  st.recentLimit == 0
-                      ? '${st.txns.length} transaksi · ketuk untuk mengubah atau menghapus'
-                      : 'Ketuk transaksi untuk mengubah atau menghapus',
-                  style: T.label(11.5, color: C.faint)),
-            ),
+                ),
+            ]),
+          ),
           Bento(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: recent.isEmpty
                 ? const EmptyState(Icons.spa_rounded, 'Belum ada catatan',
-                    'Tekan + atau pakai shortcut di home screen.')
+                    'Tekan tombol + di bawah untuk mulai.')
                 : Column(children: [
                     for (final t in recent)
                       TxTile(t, showDate: !sameDay(t.occurredAt, DateTime.now()),
@@ -266,129 +163,191 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-void _openHistory(BuildContext context, TxType type) => Navigator.of(context)
-    .push(MaterialPageRoute(builder: (_) => HistoryScreen(type: type)));
+void _open(BuildContext context, Widget page) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
-class _Hero extends StatelessWidget {
+/// Angka terpenting: sisa uang, lalu masuk & keluar bulan ini.
+class _Money extends StatelessWidget {
   final Insights ins;
-  const _Hero({required this.ins});
+  const _Money({required this.ins});
+
   @override
   Widget build(BuildContext context) {
-    final negative = ins.spendable < 0;
-    final bg = negative ? C.coral : C.lime;
     final cap = ins.s.monthlyBudget > 0 ? ins.s.monthlyBudget : ins.monthIncome;
-    final used = cap == 0 ? 0.0 : (ins.monthExpense / cap).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: [
-          BoxShadow(
-              color: bg.withValues(alpha: 0.25),
-              blurRadius: 40,
-              offset: const Offset(0, 14)),
-        ],
-      ),
-      child: Stack(children: [
-        // Ornamen lingkaran
-        Positioned(
-          right: -30,
-          top: -40,
-          child: Container(
-            width: 140,
-            height: 140,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.black.withValues(alpha: 0.08), width: 22),
+    final used = cap == 0 ? 0.0 : ins.monthExpense / cap;
+    Widget side(String label, int v, Color c, TxType type) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _open(context, HistoryScreen(type: type)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: T.label(13)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(rp(v), style: T.display(17, color: c)),
+                ),
+              ]),
             ),
           ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Sisa uang', style: T.label(14)),
+      const SizedBox(height: 2),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(rp(ins.spendable),
+            style: T.display(38, color: ins.spendable < 0 ? C.coral : C.text)),
+      ),
+      if (cap == 0 && !ins.hasAccounts) ...[
+        const SizedBox(height: 6),
+        Text('Catat pemasukan atau tambah rekening supaya sisa uang terhitung.',
+            style: T.body(14, color: C.muted)),
+      ],
+      if (cap > 0) ...[
+        const SizedBox(height: 14),
+        ProgressLine(used, color: used > 1 ? C.coral : C.accent),
+        const SizedBox(height: 8),
+        Text(
+          '${pct(used)} ${ins.s.monthlyBudget > 0 ? 'budget' : 'pemasukan'} terpakai, '
+          '${ins.daysLeft} hari lagi sampai akhir bulan',
+          style: T.label(13),
         ),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('Sisa uang · ${monthLabel(ins.now)}',
-                style: T.label(13, color: Colors.black.withValues(alpha: 0.6))),
-          ]),
-          const SizedBox(height: 8),
-          CountUp(ins.spendable,
-              style: T.display(40, color: Colors.black, weight: FontWeight.w700)),
-          if (ins.hasAccounts) ...[
-            const SizedBox(height: 4),
-            Text('Saldo semua rekening + transaksi tanpa rekening',
-                style: T.body(12.5, color: Colors.black.withValues(alpha: 0.7))),
-          ] else if (cap == 0) ...[
-            const SizedBox(height: 6),
-            Text('Catat pemasukan, tambah rekening, atau atur budget agar sisa uang terhitung.',
-                style: T.body(12.5, color: Colors.black.withValues(alpha: 0.7))),
-          ],
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: Stack(children: [
-              Container(height: 10, color: Colors.black.withValues(alpha: 0.12)),
-              FractionallySizedBox(
-                widthFactor: used,
-                child: Container(height: 10, color: Colors.black),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Text('Terpakai ${pct(used)}',
-                style: T.label(12, color: Colors.black.withValues(alpha: 0.7))),
-            const Spacer(),
-            Text('${ins.daysLeft} hari lagi',
-                style: T.label(12, color: Colors.black.withValues(alpha: 0.7))),
-          ]),
-        ]),
+      ],
+      const SizedBox(height: 10),
+      Row(children: [
+        side('Masuk bulan ini', ins.monthIncome, C.mint, TxType.income),
+        const SizedBox(width: 16),
+        side('Keluar bulan ini', ins.monthExpense, C.coral, TxType.expense),
+      ]),
+    ]);
+  }
+}
+
+/// Pengeluaran hari ini terhadap batas aman.
+class _Today extends StatelessWidget {
+  final Insights ins;
+  final VoidCallback onTap;
+  const _Today({required this.ins, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final left = ins.safeDaily - ins.todayExpense;
+    final over = ins.safeDaily > 0 && left < 0;
+    return Bento(
+      onTap: onTap,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          ins.safeDaily == 0
+              ? 'Hari ini belum ada batas'
+              : over
+                  ? 'Lewat ${rp(-left)} dari batas hari ini'
+                  : 'Hari ini masih bisa pakai ${rp(left)}',
+          style: T.body(15.5, weight: FontWeight.w600, color: over ? C.coral : C.text),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          ins.safeDaily == 0
+              ? 'Sudah keluar ${rp(ins.todayExpense)}'
+              : 'Sudah keluar ${rp(ins.todayExpense)} dari ${rp(ins.safeDaily)}',
+          style: T.body(13.5, color: C.muted),
+        ),
+        if (ins.safeDaily > 0) ...[
+          const SizedBox(height: 12),
+          ProgressLine(ins.todayProgress, color: over ? C.coral : C.accent),
+        ],
       ]),
     );
   }
 }
 
-class _MiniStat extends StatelessWidget {
-  final String label, icon;
-  final int value;
-  final Color color;
-  final VoidCallback onTap;
-  const _MiniStat(
-      {required this.label,
-      required this.value,
-      required this.icon,
-      required this.color,
-      required this.onTap});
+/// Satu daftar untuk cicilan, utang, tabungan bersama, dan target.
+class _Plans extends StatelessWidget {
+  const _Plans();
+
   @override
-  Widget build(BuildContext context) => Bento(
-        onTap: onTap,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(children: [
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.18), shape: BoxShape.circle),
-                child: Text(icon, style: T.display(15, color: color)),
-              ),
-              const SizedBox(width: 8),
-              Text(label, style: T.label(12)),
-            ]),
-            const SizedBox(height: 10),
-            FittedBox(
-                child: CountUp(value, style: T.display(20), format: rpShort)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final st = context.watch<AppState>();
+    int owed(DebtKind k) => groupDebts(st.debts, k).fold(0, (a, p) => a + p.remaining);
+    final utang = owed(DebtKind.utang), piutang = owed(DebtKind.piutang);
+    final obl = st.obligations;
+    final shared = st.sharedGoals;
+    final goals = st.settings.goals;
+    String goalText(String name, double p) => '$name, ${(p * 100).floor()}%';
+
+    final rows = <(IconData, String, String, Widget)>[
+      (
+        Icons.event_repeat_rounded,
+        'Cicilan & kewajiban',
+        obl.items.isEmpty
+            ? 'Belum ada'
+            : obl.monthUnpaid > 0
+                ? 'Belum dibayar bulan ini ${rp(obl.monthUnpaid)}'
+                : 'Bulan ini sudah lunas',
+        const ObligationsScreen(),
+      ),
+      (
+        Icons.handshake_rounded,
+        'Utang & piutang',
+        utang == 0 && piutang == 0
+            ? 'Tidak ada yang berjalan'
+            : [
+                if (utang > 0) 'Utangku ${rp(utang)}',
+                if (piutang > 0) 'Orang berutang ${rp(piutang)}',
+              ].join('\n'),
+        const DebtsScreen(),
+      ),
+      (
+        Icons.group_rounded,
+        'Tabungan bersama',
+        shared.isEmpty
+            ? 'Menabung bareng teman'
+            : [for (final g in shared.take(2)) goalText(g.name, g.progress)].join('\n'),
+        const FriendsScreen(),
+      ),
+      (
+        Icons.flag_rounded,
+        'Target pribadi',
+        goals.isEmpty
+            ? 'Belum ada'
+            : [for (final g in goals.take(2)) goalText(g.name, st.planFor(g).progress)]
+                .join('\n'),
+        const GoalsScreen(),
+      ),
+    ];
+    return Bento(
+      padding: EdgeInsets.zero,
+      child: Column(children: [
+        for (final (i, (icon, title, info, page)) in rows.indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
+          InkWell(
+            onTap: () => _open(context, page),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 13, 10, 13),
+              child: Row(children: [
+                Icon(icon, size: 22, color: C.muted),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: T.body(15, weight: FontWeight.w600)),
+                    Text(info, style: T.body(13.5, color: C.muted)),
+                  ]),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: C.faint),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 }
 
 class AdviceCard extends StatelessWidget {
   final Advice a;
-  final bool highlight;
-  const AdviceCard(this.a, {super.key, this.highlight = false});
+  const AdviceCard(this.a, {super.key});
 
   Color get toneColor => switch (a.tone) {
         Tone.good => C.mint,
@@ -399,28 +358,14 @@ class AdviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Bento(
-        gradient: highlight
-            ? LinearGradient(
-                colors: [toneColor.withValues(alpha: 0.22), C.surface],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight)
-            : null,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            width: 46,
-            height: 46,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-                color: toneColor.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(16)),
-            child: Icon(AppIcons.of(a.icon), size: 24, color: toneColor),
-          ),
+          Icon(AppIcons.of(a.icon), size: 22, color: toneColor),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(a.title, style: T.display(16.5, weight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Text(a.body, style: T.body(13.5, color: C.muted)),
+              Text(a.title, style: T.body(15.5, weight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text(a.body, style: T.body(14, color: C.muted)),
             ]),
           ),
         ]),

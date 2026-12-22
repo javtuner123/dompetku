@@ -25,98 +25,38 @@ class _OnboardingState extends State<Onboarding> {
   }
 
   @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: C.bg,
-        body: AuroraBackground(
-          child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-              children: [
-                // Kolase bento dekoratif
-                SizedBox(
-                  height: 220,
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Expanded(
-                      flex: 3,
-                      child: Bento(
-                        color: C.lime,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Icon(Icons.account_balance_wallet_rounded,
-                                size: 34, color: Colors.black),
-                            Text('Catat.\nAudit.\nTumbuh.',
-                                style: T.display(26, color: Colors.black)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: Column(children: [
-                        Expanded(
-                          child: Bento(
-                            color: C.lavender,
-                            child: Center(
-                                child: Ring(
-                                    value: 0.68,
-                                    size: 64,
-                                    stroke: 8,
-                                    color: Colors.black)),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Expanded(
-                          child: Bento(
-                            color: C.coral,
-                            child: Center(
-                                child: Icon(Icons.bar_chart_rounded,
-                                    size: 34, color: Colors.black)),
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ]),
-                ),
-                const SizedBox(height: 36),
-                Text('Dompetku', style: T.display(42)),
-                const SizedBox(height: 8),
-                Text(
-                    'Satu langkah lagi: mau dipanggil siapa?',
-                    style: T.body(15, color: C.muted)),
-                const SizedBox(height: 28),
-                TextField(
-                  controller: name,
-                  textCapitalization: TextCapitalization.words,
-                  style: T.body(16),
-                  maxLength: 24,
-                  decoration: const InputDecoration(
-                      hintText: 'Nama panggilan', counterText: ''),
-                ),
-                const SizedBox(height: 28),
-                Pressable(
-                  onTap: _start,
-                  child: Container(
-                    height: 62,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: C.lime,
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                            color: C.lime.withValues(alpha: 0.4),
-                            blurRadius: 28,
-                            offset: const Offset(0, 10))
-                      ],
-                    ),
-                    child: Text('Mulai sekarang →',
-                        style: T.display(18, color: Colors.black)),
-                  ),
-                ),
-              ],
-            ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
+            children: [
+              Text('Mau dipanggil siapa?', style: T.display(28)),
+              const SizedBox(height: 8),
+              Text(
+                'Dipakai untuk menyapamu, dan sebagai nama yang dilihat temanmu '
+                'kalau kalian menabung bersama.',
+                style: T.body(15, color: C.muted),
+              ),
+              const SizedBox(height: 28),
+              TextField(
+                controller: name,
+                textCapitalization: TextCapitalization.words,
+                style: T.body(16),
+                maxLength: 24,
+                onSubmitted: (_) => _start(),
+                decoration: const InputDecoration(
+                    labelText: 'Nama panggilan', counterText: ''),
+              ),
+              const SizedBox(height: 20),
+              PrimaryButton('Mulai mencatat', _start),
+            ],
           ),
         ),
       );

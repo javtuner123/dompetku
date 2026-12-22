@@ -7,7 +7,9 @@ class DebtIntent {
   final String person; // bisa kosong bila nama tidak tertangkap
   final int? amount;
   final bool payment; // pembayaran / pengembalian, bukan utang baru
-  const DebtIntent(this.kind, this.person, this.amount, {this.payment = false});
+  final String? accountId; // rekening yang disebut, mis. "pakai BCA"
+  const DebtIntent(this.kind, this.person, this.amount,
+      {this.payment = false, this.accountId});
 
   String get label {
     final who = person.isEmpty ? '(nama belum terbaca)' : person;
@@ -223,6 +225,22 @@ class DebtParser {
       if (_future.contains(t[j])) return true;
     }
     return false;
+  }
+
+  /// Seperti [parse], dan mengenali rekening pada pembayaran:
+  /// "bayar utang ke Budi 50rb pakai BCA".
+  static DebtIntent? parseWithAccounts(
+      String input, List<(String, String)> accounts) {
+    final d = parse(input);
+    if (d == null || !d.payment) return d;
+    final text = SpokenText.normalize(input.trim());
+    final acc = QuickParser.findAccount(text, accounts);
+    if (acc == null) return d;
+    // Baca ulang tanpa nama rekening supaya "BCA" tidak dikira nama orang.
+    final rest = parse(text.replaceRange(acc.start, acc.end, ' '));
+    if (rest == null || !rest.payment || rest.person.isEmpty) return d;
+    return DebtIntent(rest.kind, rest.person, rest.amount ?? d.amount,
+        payment: true, accountId: acc.id);
   }
 
   static DebtIntent? parse(String input) {

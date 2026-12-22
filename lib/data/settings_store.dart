@@ -385,7 +385,7 @@ class SettingsStore {
     for (final k in [
       'name', 'monthlyBudget', 'reminderHour', 'reminderMinute', 'reminderOn',
       'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified', 'debts',
-      'friend_code', 'friend_stats_at', 'shared_goals_cache',
+      'friend_code', 'friend_stats_at', 'shared_goals_cache', 'shared_goal_accounts',
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',

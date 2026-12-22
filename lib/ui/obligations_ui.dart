@@ -9,7 +9,7 @@ import '../core/theme.dart';
 import '../data/goals.dart' show durationLabel;
 import '../data/obligations.dart';
 import '../state/app_state.dart';
-import 'accounts.dart' show RupiahFormatter, dotsRp;
+import 'accounts.dart' show AccountField, RupiahFormatter, dotsRp;
 import 'components.dart';
 
 String _monthYear(DateTime d) => DateFormat('MMMM yyyy', 'id_ID').format(d);
@@ -33,109 +33,14 @@ String _shortDate(DateTime d) => DateFormat('d MMM yyyy', 'id_ID').format(d);
       return ('Bulan ini lunas', C.mint);
     case DueState.upcoming:
     case DueState.none:
-      return ('$n hari lagi', C.lime);
-  }
-}
-
-/// Ringkasan di Beranda.
-class ObligationsCard extends StatelessWidget {
-  const ObligationsCard({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final st = context.watch<AppState>();
-    final sum = st.obligations;
-    if (sum.items.isEmpty) {
-      return Bento(
-        onTap: () => showObligationEditor(context),
-        child: Row(
-          children: [
-            const IconTile(Icons.event_repeat_rounded, color: C.lavender),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Catat cicilan', style: T.display(16)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Kredit motor, KPR, paylater, kos, langganan: diingatkan '
-                    'sebelum jatuh tempo & disisihkan dari batas aman.',
-                    style: T.body(12.5, color: C.muted),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.add_rounded, size: 26, color: C.lavender),
-          ],
-        ),
-      );
-    }
-
-    final total = sum.monthTotal;
-    final paid = sum.monthPaid;
-    final next = [...sum.active]
-      ..removeWhere((s) => s.nextDue == null)
-      ..sort((a, b) => a.nextDue!.compareTo(b.nextDue!));
-
-    return Bento(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const ObligationsScreen()),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Bulan ini', style: T.label(12.5)),
-                    const SizedBox(height: 2),
-                    Text(
-                      total == 0
-                          ? 'Tidak ada tagihan'
-                          : '${rpShort(paid)} dari ${rpShort(total)}',
-                      style: T.display(20),
-                    ),
-                  ],
-                ),
-              ),
-              if (sum.monthUnpaid > 0)
-                Chip2(
-                  'Sisa ${rpShort(sum.monthUnpaid)}',
-                  bg: C.lavender.withValues(alpha: 0.18),
-                  fg: C.lavender,
-                ),
-            ],
-          ),
-          if (total > 0) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: (paid / total).clamp(0.0, 1.0),
-                minHeight: 8,
-                backgroundColor: C.surface2,
-                color: C.lavender,
-              ),
-            ),
-          ],
-          for (final s in next.take(3)) ...[
-            const SizedBox(height: 12),
-            _DueRow(s),
-          ],
-        ],
-      ),
-    );
+      return ('$n hari lagi', C.muted);
   }
 }
 
 /// Satu baris: ikon, nama, tanggal, tombol Bayar.
-class _DueRow extends StatelessWidget {
+class DueRow extends StatelessWidget {
   final ObligationStatus s;
-  const _DueRow(this.s);
+  const DueRow(this.s, {super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +70,7 @@ class _DueRow extends StatelessWidget {
         if (canPay)
           TextButton(
             onPressed: () => showPaySheet(context, s),
-            style: TextButton.styleFrom(foregroundColor: C.lime),
+            style: TextButton.styleFrom(foregroundColor: C.accent),
             child: const Text('Bayar'),
           ),
       ],
@@ -194,29 +99,7 @@ class ObligationsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: C.surface2,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 18,
-                      color: C.text,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(child: Text('Cicilan & kewajiban', style: T.display(24))),
-              ],
-            ),
+            const BackHeader('Cicilan & kewajiban'),
             const SizedBox(height: 18),
             if (items.isNotEmpty) ...[
               Bento(
@@ -267,7 +150,7 @@ class ObligationsScreen extends StatelessWidget {
               height: 56,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: C.lime,
+                  backgroundColor: C.accent,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
@@ -379,10 +262,10 @@ class _ObligationTile extends StatelessWidget {
           if (o.tenor > 0) ...[
             const SizedBox(height: 12),
             ClipRRect(
-              borderRadius: BorderRadius.circular(99),
+              borderRadius: BorderRadius.circular(3),
               child: LinearProgressIndicator(
                 value: s.progress,
-                minHeight: 8,
+                minHeight: 6,
                 backgroundColor: C.surface2,
                 color: s.finished ? C.mint : C.lavender,
               ),
@@ -406,7 +289,7 @@ class _ObligationTile extends StatelessWidget {
               height: 46,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: s.state == DueState.overdue ? C.coral : C.lime,
+                  backgroundColor: s.state == DueState.overdue ? C.coral : C.accent,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -471,7 +354,7 @@ class _PaySheetState extends State<_PaySheet> {
       builder: (c, child) => Theme(
         data: Theme.of(c).copyWith(
           colorScheme: const ColorScheme.dark(
-            primary: C.lime,
+            primary: C.accent,
             onPrimary: Colors.black,
             surface: C.surface,
           ),
@@ -525,10 +408,10 @@ class _PaySheetState extends State<_PaySheet> {
         ),
         const SizedBox(height: 14),
         if (st.accounts.isNotEmpty) ...[
-          Text('Dibayar dari', style: T.label(12.5)),
-          const SizedBox(height: 8),
-          _AccountChips(
+          AccountField(
+            label: 'Bayar dari rekening',
             selected: accountId,
+            noneLabel: 'Jangan ubah saldo',
             onChanged: (id) => setState(() => accountId = id),
           ),
           const SizedBox(height: 12),
@@ -546,7 +429,7 @@ class _PaySheetState extends State<_PaySheet> {
         ),
         if (error != null) Text(error!, style: T.body(13, color: C.coral)),
         const SizedBox(height: 12),
-        _PrimaryButton('Tandai sudah dibayar', busy ? null : _save),
+        PrimaryButton('Tandai sudah dibayar', busy ? null : _save),
       ],
     );
   }
@@ -672,7 +555,7 @@ class _EditorSheetState extends State<_EditorSheet> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Hapus ${old!.name}?', style: T.display(20)),
         content: Text(
           'Pembayaran yang sudah dicatat tetap ada di Riwayat.',
@@ -828,10 +711,10 @@ class _EditorSheetState extends State<_EditorSheet> {
         ],
         if (st.accounts.isNotEmpty) ...[
           const SizedBox(height: 14),
-          Text('Dibayar dari', style: T.label(12.5)),
-          const SizedBox(height: 8),
-          _AccountChips(
+          AccountField(
+            label: 'Biasanya dibayar dari',
             selected: accountId,
+            noneLabel: 'Tidak ditentukan',
             onChanged: (id) => setState(() => accountId = id),
           ),
         ],
@@ -840,7 +723,8 @@ class _EditorSheetState extends State<_EditorSheet> {
           contentPadding: EdgeInsets.zero,
           value: autoPay,
           onChanged: (v) => setState(() => autoPay = v),
-          activeThumbColor: C.lime,
+          activeThumbColor: Colors.black,
+            activeTrackColor: C.accent,
           title: Text('Autodebet', style: T.body(15, weight: FontWeight.w600)),
           subtitle: Text(
             'Dicatat otomatis sebagai sudah dibayar di tanggal jatuh tempo.',
@@ -852,7 +736,8 @@ class _EditorSheetState extends State<_EditorSheet> {
             contentPadding: EdgeInsets.zero,
             value: remind,
             onChanged: (v) => setState(() => remind = v),
-            activeThumbColor: C.lime,
+            activeThumbColor: Colors.black,
+            activeTrackColor: C.accent,
             title: Text('Ingatkan', style: T.body(15, weight: FontWeight.w600)),
             subtitle: Text(
               'Notifikasi H-1 dan di hari jatuh tempo bila belum ditandai dibayar '
@@ -881,7 +766,7 @@ class _EditorSheetState extends State<_EditorSheet> {
           Text(error!, style: T.body(13, color: C.coral)),
         ],
         const SizedBox(height: 14),
-        _PrimaryButton('Simpan', _save),
+        PrimaryButton('Simpan', _save),
       ],
     );
   }
@@ -902,7 +787,7 @@ class _Sheet extends StatelessWidget {
     child: Container(
       decoration: const BoxDecoration(
         color: C.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
       child: SafeArea(
@@ -968,8 +853,8 @@ class _Choice extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: selected ? C.lime : C.surface2,
-          borderRadius: BorderRadius.circular(99),
+          color: selected ? C.accent : C.surface2,
+          borderRadius: BorderRadius.circular(12),
         ),
         child: icon == null
             ? Text(label, style: style)
@@ -977,50 +862,4 @@ class _Choice extends StatelessWidget {
       ),
     );
   }
-}
-
-class _AccountChips extends StatelessWidget {
-  final String? selected;
-  final ValueChanged<String?> onChanged;
-  const _AccountChips({required this.selected, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final st = context.watch<AppState>();
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        _Choice('Tidak ditentukan', selected == null, () => onChanged(null)),
-        for (final a in st.accounts)
-          _Choice(
-            a.name,
-            selected == a.id,
-            () => onChanged(a.id),
-            AppIcons.of(a.icon),
-          ),
-      ],
-    );
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  final String label;
-  final VoidCallback? onPressed;
-  const _PrimaryButton(this.label, this.onPressed);
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    height: 56,
-    child: FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: C.lime,
-        foregroundColor: Colors.black,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-      onPressed: onPressed,
-      child: Text(label, style: T.display(17, color: Colors.black)),
-    ),
-  );
 }

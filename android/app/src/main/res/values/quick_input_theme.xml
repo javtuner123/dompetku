@@ -7,9 +7,9 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.55</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
-        <item name="android:colorAccent">#D4FF3A</item>
+        <item name="android:colorAccent">#CBD89F</item>
         <item name="android:textCursorDrawable">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">#15151C</item>
+        <item name="android:navigationBarColor">#1B1F1C</item>
     </style>
 </resources>

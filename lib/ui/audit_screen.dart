@@ -24,7 +24,7 @@ class _AuditScreenState extends State<AuditScreen> {
   static Color verdictColor(DayVerdict v) => switch (v) {
         DayVerdict.none => C.surface2,
         DayVerdict.hemat => C.mint,
-        DayVerdict.aman => C.lavender,
+        DayVerdict.aman => C.sky,
         DayVerdict.boros => C.coral,
       };
 
@@ -48,11 +48,11 @@ class _AuditScreenState extends State<AuditScreen> {
     final isCurrent = sameDay(month, monthStart(DateTime.now()));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        Text('Audit Harian', style: T.display(30)),
+        Text('Audit harian', style: T.display(26)),
         const SizedBox(height: 4),
-        Text('Setiap hari dinilai terhadap batas harianmu.',
+        Text(st.settings.monthlyBudget > 0 ? 'Tiap hari dibandingkan dengan budget harianmu.' : 'Tiap hari dibandingkan dengan pengeluaranmu biasanya.',
             style: T.body(13.5, color: C.muted)),
         const SizedBox(height: 18),
         _MonthSwitcher(
@@ -67,25 +67,6 @@ class _AuditScreenState extends State<AuditScreen> {
         ),
         const SizedBox(height: 14),
 
-        // Ringkasan vonis
-        Row(children: [
-          for (final v in [DayVerdict.hemat, DayVerdict.aman, DayVerdict.boros]) ...[
-            Expanded(
-              child: Bento(
-                color: verdictColor(v).withValues(alpha: 0.13),
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-                radius: 22,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${count[v]}', style: T.display(28, color: verdictColor(v))),
-                  Text(verdictText(v), style: T.label(12, color: C.text)),
-                ]),
-              ),
-            ),
-            if (v != DayVerdict.boros) const SizedBox(width: 10),
-          ],
-        ]),
-        const SizedBox(height: 12),
-
         // Kalender heatmap
         Bento(
           child: Column(children: [
@@ -99,18 +80,17 @@ class _AuditScreenState extends State<AuditScreen> {
             const SizedBox(height: 8),
             _grid(days),
             const SizedBox(height: 14),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              for (final v in [DayVerdict.hemat, DayVerdict.aman, DayVerdict.boros]) ...[
-                Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                        color: verdictColor(v), shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-                Text(verdictText(v).split(' ').first, style: T.label(11.5)),
-                const SizedBox(width: 14),
-              ],
-              Text('◆ anomali', style: T.label(11.5, color: C.peach)),
+            Wrap(spacing: 18, runSpacing: 6, children: [
+              for (final v in [DayVerdict.hemat, DayVerdict.aman, DayVerdict.boros])
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                          color: verdictColor(v), borderRadius: BorderRadius.circular(4))),
+                  const SizedBox(width: 7),
+                  Text('${verdictText(v)} ${count[v]} hari', style: T.label(13, color: C.text)),
+                ]),
             ]),
           ]),
         ),
@@ -134,11 +114,6 @@ class _AuditScreenState extends State<AuditScreen> {
         // Detail hari terpilih
         SectionTitle(dayLabel(sel.day)),
         Bento(
-          gradient: LinearGradient(
-            colors: [verdictColor(sel.verdict).withValues(alpha: 0.2), C.surface],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(
@@ -169,7 +144,7 @@ class _AuditScreenState extends State<AuditScreen> {
             if (sel.anomaly) ...[
               const SizedBox(height: 12),
               Text(
-                  '◆ Hari ini lebih dari 2× pengeluaran harian biasanya. Pastikan memang kebutuhan, bukan impuls.',
+                  'Lebih dari dua kali lipat pengeluaran harianmu biasanya.',
                   style: T.body(13, color: C.peach)),
             ],
           ]),
@@ -202,9 +177,11 @@ class _AuditScreenState extends State<AuditScreen> {
         );
     return Row(children: [
       col('Saldo awal', rp(d.balance! - d.net), C.text),
+      const SizedBox(width: 12),
       col('Masuk − keluar', '${d.net < 0 ? '-' : '+'}${rp(d.net.abs())}',
           d.net < 0 ? C.coral : C.mint),
-      col('Saldo akhir', rp(d.balance!), d.balance! < 0 ? C.coral : C.lime),
+      const SizedBox(width: 12),
+      col('Saldo akhir', rp(d.balance!), d.balance! < 0 ? C.coral : C.accent),
     ]);
   }
 
@@ -220,7 +197,7 @@ class _AuditScreenState extends State<AuditScreen> {
             width: 62,
             child: Text(
               DateFormat('EEE d', 'id_ID').format(d.day),
-              style: T.label(13, color: isSel ? C.lime : C.text),
+              style: T.label(13, color: isSel ? C.accent : C.text),
             ),
           ),
           Expanded(
@@ -287,7 +264,7 @@ class _AuditScreenState extends State<AuditScreen> {
             const Positioned(
                 right: 4,
                 top: 2,
-                child: Text('◆', style: TextStyle(fontSize: 8, color: Colors.black))),
+                child: Icon(Icons.priority_high_rounded, size: 11, color: Colors.black)),
         ]),
       ),
     );
@@ -302,24 +279,19 @@ class _MonthSwitcher extends StatelessWidget {
       {required this.month, required this.canNext, required this.onChange});
   @override
   Widget build(BuildContext context) => Row(children: [
-        _btn('‹', () => onChange(DateTime(month.year, month.month - 1))),
-        Expanded(
-            child: Center(child: Text(monthLabel(month), style: T.display(17)))),
-        _btn('›', canNext ? () => onChange(DateTime(month.year, month.month + 1)) : null),
-      ]);
-
-  Widget _btn(String s, VoidCallback? onTap) => Pressable(
-        onTap: onTap ?? () {},
-        child: Container(
-          width: 44,
-          height: 44,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              color: onTap == null ? C.surface : C.surface2, shape: BoxShape.circle),
-          child: Text(s,
-              style: T.display(22, color: onTap == null ? C.faint : C.text)),
+        IconButton(
+          tooltip: 'Bulan sebelumnya',
+          onPressed: () => onChange(DateTime(month.year, month.month - 1)),
+          icon: const Icon(Icons.chevron_left_rounded),
         ),
-      );
+        Expanded(child: Center(child: Text(monthLabel(month), style: T.display(16)))),
+        IconButton(
+          tooltip: 'Bulan berikutnya',
+          onPressed:
+              canNext ? () => onChange(DateTime(month.year, month.month + 1)) : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ]);
 }
 
 class MonthSwitcher extends _MonthSwitcher {

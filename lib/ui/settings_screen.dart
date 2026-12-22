@@ -29,21 +29,7 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
-            Row(children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration:
-                      const BoxDecoration(color: C.surface2, shape: BoxShape.circle),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: C.text),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Text('Pengaturan', style: T.display(26)),
-            ]),
+            const BackHeader('Pengaturan'),
 
             if (st.requiresLogin) ...[
               const SectionTitle('Akun'),
@@ -57,7 +43,7 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   value: st.appLock,
                   activeThumbColor: Colors.black,
-                  activeTrackColor: C.lime,
+                  activeTrackColor: C.accent,
                   title: Text('Kunci aplikasi',
                       style: T.body(15, weight: FontWeight.w600)),
                   subtitle: Text(
@@ -73,7 +59,7 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   value: st.secureScreen,
                   activeThumbColor: Colors.black,
-                  activeTrackColor: C.lime,
+                  activeTrackColor: C.accent,
                   title: Text('Sembunyikan dari recent apps',
                       style: T.body(15, weight: FontWeight.w600)),
                   subtitle: Text(
@@ -85,17 +71,17 @@ class SettingsScreen extends StatelessWidget {
               ]),
             ),
 
-            const SectionTitle('Profil & Budget'),
+            const SectionTitle('Keuangan & profil'),
             Bento(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               child: Column(children: [
                 _row(Icons.account_balance_rounded, 'Rekening & kantong', '${st.accounts.length} rekening',
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const AccountsScreen()))),
-                _row(Icons.group_rounded, 'Teman & tabungan bersama', 'Kode teman, saling semangat',
+                _row(Icons.group_rounded, 'Teman & tabungan bersama', '',
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const FriendsScreen()))),
-                _row(Icons.handshake_rounded, 'Utang & piutang', 'Siapa berutang ke siapa',
+                _row(Icons.handshake_rounded, 'Utang & piutang', '',
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const DebtsScreen()))),
                 _row(Icons.event_repeat_rounded, 'Cicilan & kewajiban',
@@ -129,7 +115,7 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   value: s.reminderOn,
                   activeThumbColor: Colors.black,
-                  activeTrackColor: C.lime,
+                  activeTrackColor: C.accent,
                   title: Text('Ingatkan audit harian', style: T.body(15, weight: FontWeight.w600)),
                   subtitle: Text('Notifikasi setiap hari', style: T.label(12)),
                   onChanged: (v) => st.updateSettings(s.copyWith(reminderOn: v)),
@@ -156,7 +142,7 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   value: s.widgetPrivacy,
                   activeThumbColor: Colors.black,
-                  activeTrackColor: C.lime,
+                  activeTrackColor: C.accent,
                   title: Text('Sembunyikan nominal di shortcut',
                       style: T.body(15, weight: FontWeight.w600)),
                   subtitle: Text('Tampil "Rp •••" agar aman dilihat orang lain',
@@ -171,7 +157,7 @@ class SettingsScreen extends StatelessWidget {
                   } else if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                         content: Text(
-                            'Tahan layar home → Widget → cari "Dompetku".')));
+                            'Tahan layar home, pilih Widget, lalu cari "Dompetku".')));
                   }
                 }),
               ]),
@@ -199,6 +185,7 @@ class SettingsScreen extends StatelessWidget {
             Icon(icon, size: 22, color: C.muted),
             const SizedBox(width: 14),
             Expanded(child: Text(title, style: T.body(15, weight: FontWeight.w600))),
+            const SizedBox(width: 10),
             Text(value, style: T.label(13)),
             const SizedBox(width: 6),
             const Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
@@ -235,13 +222,13 @@ class _AccountCard extends StatelessWidget {
             height: 44,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-                color: C.lime.withValues(alpha: 0.15), shape: BoxShape.circle),
+                color: C.accent.withValues(alpha: 0.15), shape: BoxShape.circle),
             child: Text(
                 (st.settings.name.isNotEmpty ? st.settings.name : (st.email ?? '?'))
                     .characters
                     .first
                     .toUpperCase(),
-                style: T.display(18, color: C.lime)),
+                style: T.display(18, color: C.accent)),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -285,7 +272,7 @@ class _AccountCard extends StatelessWidget {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Keluar dari akun?', style: T.display(20)),
         content: Text(
             'Data di HP ini akan dihapus. Datamu tetap aman di cloud dan muncul lagi saat kamu masuk.$warn',
@@ -313,7 +300,7 @@ Future<String?> _textDialog(BuildContext context, String title, String initial) 
     context: context,
     builder: (d) => AlertDialog(
       backgroundColor: C.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(title, style: T.display(20)),
       content: TextField(
           controller: c,
@@ -323,7 +310,7 @@ Future<String?> _textDialog(BuildContext context, String title, String initial) 
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Batal')),
         FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.lime, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(d, c.text.trim()),
             child: const Text('Simpan')),
       ],
@@ -337,7 +324,7 @@ Future<int?> _numberDialog(BuildContext context, String title, int initial) {
     context: context,
     builder: (d) => AlertDialog(
       backgroundColor: C.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(title, style: T.display(20)),
       content: TextField(
         controller: c,
@@ -353,7 +340,7 @@ Future<int?> _numberDialog(BuildContext context, String title, int initial) {
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Batal')),
         FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.lime, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(d, int.tryParse(c.text) ?? 0),
             child: const Text('Simpan')),
       ],

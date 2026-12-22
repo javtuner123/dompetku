@@ -306,6 +306,14 @@ alter table public.shared_goals add column if not exists bank text not null defa
   check (char_length(bank) <= 40);
 alter table public.shared_goals add column if not exists holder uuid
   references auth.users (id) on delete set null;
+-- Uang disimpan di mana: 'own' = bank masing-masing anggota (tiap anggota
+-- memilih banknya), 'joint' = satu rekening bersama (bank & holder di atas).
+alter table public.shared_goals add column if not exists bank_mode text not null default 'joint'
+  check (bank_mode in ('own', 'joint'));
+-- false = rekening bersama masih rencana, belum dibuka
+alter table public.shared_goals add column if not exists bank_open boolean not null default true;
+alter table public.shared_goal_members add column if not exists bank text not null default ''
+  check (char_length(bank) <= 40);
 create index if not exists shared_goal_deposits_goal on public.shared_goal_deposits (goal_id);
 
 create or replace function public.is_goal_member(g uuid)
@@ -418,6 +426,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'deadline', g.deadline,
     'mine', g.owner = auth.uid(),
     'bank', g.bank,
+    'bank_mode', g.bank_mode,
+    'bank_open', g.bank_open,
     'holder', g.holder,
     'holder_name', (select p.name from public.friend_profiles p where p.user_id = g.holder),
     'collected', coalesce((select sum(d.amount) from public.shared_goal_deposits d
@@ -427,6 +437,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
         'user', m.user_id,
         'name', coalesce(p.name, 'Anggota'),
         'me', m.user_id = auth.uid(),
+        'bank', m.bank,
         'total', coalesce((select sum(d.amount) from public.shared_goal_deposits d
                            where d.goal_id = g.id and d.user_id = m.user_id), 0)
       ) order by p.name), '[]'::jsonb)
@@ -481,3 +492,46 @@ end;
 $$;
 revoke all on function public.set_goal_bank(uuid, uuid, text) from public, anon;
 grant execute on function public.set_goal_bank(uuid, uuid, text) to authenticated;
+
+-- Cara menyimpan uang tabungan bersama (hanya pemilik).
+create or replace function public.set_goal_bank_mode(
+  p_goal uuid, p_mode text, p_holder uuid, p_bank text, p_open boolean
+) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.shared_goals where id = p_goal and owner = auth.uid()) then
+    raise exception 'not owner';
+  end if;
+  if p_mode is null or p_mode not in ('own', 'joint') then raise exception 'bad mode'; end if;
+  if p_mode = 'own' then
+    update public.shared_goals
+      set bank_mode = 'own', bank = '', holder = null, bank_open = true
+      where id = p_goal;
+    return;
+  end if;
+  if p_holder is not null and not exists (
+    select 1 from public.shared_goal_members where goal_id = p_goal and user_id = p_holder
+  ) then
+    raise exception 'not member';
+  end if;
+  update public.shared_goals
+    set bank_mode = 'joint', holder = p_holder,
+        bank = left(btrim(coalesce(p_bank, '')), 40),
+        bank_open = coalesce(p_open, true)
+    where id = p_goal;
+end;
+$$;
+revoke all on function public.set_goal_bank_mode(uuid, text, uuid, text, boolean) from public, anon;
+grant execute on function public.set_goal_bank_mode(uuid, text, uuid, text, boolean) to authenticated;
+
+-- Bank milik sendiri di sebuah tabungan bersama (hanya namanya, tanpa nomor).
+create or replace function public.set_my_goal_bank(p_goal uuid, p_bank text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.shared_goal_members
+    set bank = left(btrim(coalesce(p_bank, '')), 40)
+    where goal_id = p_goal and user_id = auth.uid();
+  if not found then raise exception 'not member'; end if;
+end;
+$$;
+revoke all on function public.set_my_goal_bank(uuid, text) from public, anon;
+grant execute on function public.set_my_goal_bank(uuid, text) to authenticated;

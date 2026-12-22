@@ -84,14 +84,87 @@ void main() {
       Debt(id: '2', person: 'budi', kind: DebtKind.utang, amount: 30000, date: DateTime(2026, 12, 5)),
       Debt(id: '3', person: 'Budi', kind: DebtKind.piutang, amount: 10000, date: DateTime(2026, 12, 1)),
     ];
-    final (out, used) = applyDebtPayment(list, 'BUDI', DebtKind.utang, 100000);
-    expect(used, 80000);
-    expect(out.where((d) => d.kind == DebtKind.utang).every((d) => d.settled), true);
-    expect(out.firstWhere((d) => d.id == '3').paid, 0);
-    final g = groupDebts(out, DebtKind.utang);
+    final r = buildDebtPayment(list, 'BUDI', DebtKind.utang, 100000,
+        at: DateTime(2026, 12, 10));
+    expect(r.used, 80000);
+    expect(r.txns, isEmpty); // tanpa rekening: hanya ditandai
+    expect(r.debts.where((d) => d.kind == DebtKind.utang).every((d) => d.settled), true);
+    expect(r.debts.firstWhere((d) => d.id == '3').paid, 0);
+    final g = groupDebts(r.debts, DebtKind.utang);
     expect(g.length, 1);
     expect(g.first.settled, true);
     expect(Debt.fromJson(list.first.toJson())!.amount, 50000);
+  });
+
+  group('Cicilan lewat rekening', () {
+    final at = DateTime(2026, 12, 10, 9);
+    final bca = Account(id: 'bca', name: 'BCA', icon: 'bank', opening: 1000000, updatedAt: at);
+    Debt debt(DebtKind k) => Debt(
+        id: 'd1', person: 'Budi', kind: k, amount: 500000, date: DateTime(2026, 12, 1));
+
+    test('aku mencicil: saldo rekening berkurang, sisa utang turun', () {
+      final a = buildDebtPayment([debt(DebtKind.utang)], 'Budi', DebtKind.utang, 200000,
+          accountId: 'bca', at: at);
+      final b = buildDebtPayment(a.debts, 'Budi', DebtKind.utang, 300000,
+          accountId: 'bca', at: at.add(const Duration(days: 5)));
+      final txns = [...a.txns, ...b.txns];
+      expect(a.debts.single.remaining, 300000);
+      expect(a.txns.single.type, TxType.expense);
+      expect(a.txns.single.note, 'Cicilan utang ke Budi');
+      expect(b.debts.single.settled, true);
+      expect(b.txns.single.note, 'Pelunasan utang ke Budi');
+      expect({for (final t in txns) t.id}.length, 2);
+      expect(computeBalances([bca], txns)['bca'], 500000);
+    });
+
+    test('orang membayar ke aku: saldo bertambah', () {
+      final r = buildDebtPayment([debt(DebtKind.piutang)], 'budi', DebtKind.piutang, 150000,
+          accountId: 'bca', at: at);
+      expect(r.txns.single.type, TxType.income);
+      expect(computeBalances([bca], r.txns)['bca'], 1150000);
+      expect(r.debts.single.remaining, 350000);
+    });
+
+    test('transaksi dihapus atau diubah: sisa utang ikut menyesuaikan', () {
+      final r = buildDebtPayment([debt(DebtKind.utang)], 'Budi', DebtKind.utang, 200000,
+          accountId: 'bca', at: at);
+      final saved = Debt.listFromJson([for (final d in r.debts) d.toJson()]);
+      expect(attachDebtPayments(saved, r.txns).single.remaining, 300000);
+      expect(attachDebtPayments(saved, const []).single.remaining, 500000);
+      expect(
+          attachDebtPayments(saved, [r.txns.single.copyWith(amount: 50000)]).single.remaining,
+          450000);
+    });
+
+    test('hitungan tertinggal dari HP lain tidak menimpa pembayaran lama', () {
+      final a = buildDebtPayment([debt(DebtKind.utang)], 'Budi', DebtKind.utang, 100000,
+          accountId: 'bca', at: at);
+      final b = buildDebtPayment([debt(DebtKind.utang)], 'Budi', DebtKind.utang, 100000,
+          accountId: 'bca', at: at, usedIds: {a.txns.single.id});
+      expect(b.txns.single.id, isNot(a.txns.single.id));
+      expect(attachDebtPayments(b.debts, [...a.txns, ...b.txns]).single.paid, 200000);
+    });
+
+    test('data lama (hanya jumlah dibayar) tetap terbaca', () {
+      final d = Debt.fromJson({'id': 'x', 'p': 'Budi', 'k': 'utang', 'a': 100000, 'pd': 40000})!;
+      expect(d.remaining, 60000);
+    });
+  });
+
+  test('rekening di kalimat pembayaran', () {
+    const acc = [('1', 'BCA'), ('2', 'GoPay')];
+    for (final (text, person, id) in [
+      ('bayar utang ke Budi 50rb pakai BCA', 'Budi', '1'),
+      ('pakai BCA bayar utang ke Budi 50rb', 'Budi', '1'),
+      ('Rina bayar utang 50rb ke GoPay', 'Rina', '2'),
+      ('bayar utang ke Budi 50rb', 'Budi', null),
+    ]) {
+      final d = DebtParser.parseWithAccounts(text, acc)!;
+      expect(d.person, person, reason: text);
+      expect(d.accountId, id, reason: text);
+      expect(d.amount, 50000, reason: text);
+      expect(d.payment, true, reason: text);
+    }
   });
 
   test('saldo per hari = saldo kemarin + masuk − keluar', () {

@@ -20,10 +20,10 @@ class UpdateCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Bento(
-        color: C.lavender.withValues(alpha: 0.14),
+        color: C.surface,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const IconTile(Icons.system_update_rounded, color: C.lavender, size: 42),
+            const IconTile(Icons.system_update_rounded, color: C.accent, size: 42),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -42,12 +42,12 @@ class UpdateCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (busy) ...[
             ClipRRect(
-              borderRadius: BorderRadius.circular(99),
+              borderRadius: BorderRadius.circular(3),
               child: LinearProgressIndicator(
                 value: st.updateProgress == 0 ? null : st.updateProgress,
-                minHeight: 8,
+                minHeight: 6,
                 backgroundColor: C.surface2,
-                color: C.lavender,
+                color: C.accent,
               ),
             ),
             const SizedBox(height: 6),
@@ -59,7 +59,7 @@ class UpdateCard extends StatelessWidget {
               height: 48,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: C.lavender,
+                  backgroundColor: C.accent,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
@@ -123,7 +123,7 @@ class _VersionRowState extends State<VersionRow> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Cek update', style: T.body(15, weight: FontWeight.w600)),
-                Text(v == null ? 'Versi —' : 'Versi ${v.name} (build ${v.code})',
+                Text(v == null ? 'Versi belum terbaca' : 'Versi ${v.name} (build ${v.code})',
                     style: T.label(12)),
               ]),
             ),
@@ -131,7 +131,7 @@ class _VersionRowState extends State<VersionRow> {
               const SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: C.lime))
+                  child: CircularProgressIndicator(strokeWidth: 2, color: C.accent))
             else
               const Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
           ]),

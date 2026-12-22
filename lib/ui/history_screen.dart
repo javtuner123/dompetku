@@ -44,12 +44,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
-            Row(children: [
-              _circleBtn('‹', () => Navigator.pop(context)),
-              const SizedBox(width: 14),
-              Text(isIncome ? 'Riwayat Pemasukan' : 'Riwayat Pengeluaran',
-                  style: T.display(24)),
-            ]),
+            BackHeader(isIncome ? 'Pemasukan' : 'Pengeluaran'),
             const SizedBox(height: 18),
             MonthSwitcher(
               month: month,
@@ -58,11 +53,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
             const SizedBox(height: 14),
             Bento(
-              gradient: LinearGradient(
-                colors: [color.withValues(alpha: 0.22), C.surface],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -110,15 +100,4 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
   }
-
-  Widget _circleBtn(String s, VoidCallback onTap) => GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 44,
-          height: 44,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(color: C.surface2, shape: BoxShape.circle),
-          child: Text(s, style: T.display(24)),
-        ),
-      );
 }

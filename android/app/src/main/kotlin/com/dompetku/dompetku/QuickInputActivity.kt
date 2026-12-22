@@ -37,13 +37,13 @@ class QuickInputActivity : Activity() {
     companion object {
         const val EXTRA_TYPE = "type"
         private const val REQ_VOICE = 4711
-        private const val LIME = 0xFFD4FF3A.toInt()
-        private const val MINT = 0xFF6BF0C3.toInt()
-        private const val BLACK = 0xFF0A0A0E.toInt()
-        private const val MUTED = 0xFF8B8B9A.toInt()
-        private const val FAINT = 0xFF55556A.toInt()
-        private const val TEXT = 0xFFF5F5F7.toInt()
-        private const val CHIP = 0xFF262632.toInt()
+        private const val LIME = 0xFFCBD89F.toInt()
+        private const val MINT = 0xFF93CDA9.toInt()
+        private const val BLACK = 0xFF121513.toInt()
+        private const val MUTED = 0xFFABB0A7.toInt()
+        private const val FAINT = 0xFF868C83.toInt()
+        private const val TEXT = 0xFFF0F0EA.toInt()
+        private const val CHIP = 0xFF272C28.toInt()
     }
 
     private var tabIncome = false // tab yang dipilih user

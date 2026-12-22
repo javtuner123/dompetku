@@ -45,4 +45,21 @@ void main() {
     expect(g.sharePerMember, 1000000);
     expect(g.progress, closeTo(1 / 3, 1e-9));
   });
+
+  test('tempat menyimpan tabungan bersama', () {
+    final own = SharedGoal.fromJson({
+      'id': 'g', 'name': 'Bali', 'target': 100, 'bank_mode': 'own',
+      'members': [
+        {'user': 'u1', 'name': 'A', 'me': true, 'bank': 'Jago'},
+        {'user': 'u2', 'name': 'B'},
+      ],
+    })!;
+    expect(own.ownBanks, true);
+    expect(own.myself!.bank, 'Jago');
+    expect(own.members.last.bank, '');
+    // Server lama tanpa kolom baru = satu rekening yang sudah ada.
+    final old = SharedGoal.fromJson({'id': 'g', 'name': 'x', 'target': 1, 'bank': 'BCA'})!;
+    expect(old.ownBanks, false);
+    expect(old.bankOpen, true);
+  });
 }

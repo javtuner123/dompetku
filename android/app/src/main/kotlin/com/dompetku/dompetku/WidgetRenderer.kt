@@ -34,10 +34,10 @@ object WidgetRenderer {
         Cat("masuk_lain", "Lainnya"),
     )
 
-    private const val LIME = 0xFFD4FF3A.toInt()
-    private const val MUTED = 0xFF8B8B9A.toInt()
-    private const val FAINT = 0xFF55556A.toInt()
-    private const val CORAL = 0xFFFF7A6B.toInt()
+    private const val LIME = 0xFFCBD89F.toInt()
+    private const val MUTED = 0xFFABB0A7.toInt()
+    private const val FAINT = 0xFF868C83.toInt()
+    private const val CORAL = 0xFFE8967F.toInt()
 
     fun input(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("dompet_widget_input", Context.MODE_PRIVATE)

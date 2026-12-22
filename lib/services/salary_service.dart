@@ -23,14 +23,14 @@ enum PaydayRule {
   friday(
     'fri',
     'Libur Sabtu & Minggu',
-    'Sabtu, Minggu, atau tanggal merah → dimajukan ke hari kerja sebelumnya',
+    'Sabtu, Minggu, atau tanggal merah dimajukan ke hari kerja sebelumnya',
   ),
 
   /// Kantor libur Minggu saja -> mundur ke hari kerja sebelumnya.
   saturday(
     'sat',
     'Libur Minggu saja',
-    'Minggu atau tanggal merah → dimajukan ke hari kerja sebelumnya (Sabtu masuk)',
+    'Minggu atau tanggal merah dimajukan ke hari kerja sebelumnya (Sabtu masuk)',
   );
 
   final String id;

@@ -12,54 +12,9 @@ import 'components.dart';
 
 String _monthYear(DateTime d) => DateFormat('MMMM yyyy', 'id_ID').format(d);
 
-/// Ringkasan target di Beranda.
-class GoalsCard extends StatelessWidget {
-  const GoalsCard({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final st = context.watch<AppState>();
-    final goals = st.settings.goals;
-    if (goals.isEmpty) {
-      return Bento(
-        onTap: () => showGoalEditor(context),
-        child: Row(
-          children: [
-            const IconTile(Icons.flag_rounded, color: C.lime),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Buat target', style: T.display(16)),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Mis. beli rumah: lihat butuh berapa lama dengan kebiasaan menabungmu.',
-                    style: T.body(12.5, color: C.muted),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.add_rounded, size: 26, color: C.lime),
-          ],
-        ),
-      );
-    }
-    return Column(
-      children: [
-        for (final g in goals.take(2)) ...[
-          _GoalTile(goal: g, compact: true),
-          const SizedBox(height: 10),
-        ],
-      ],
-    );
-  }
-}
-
 class _GoalTile extends StatelessWidget {
   final Goal goal;
-  final bool compact;
-  const _GoalTile({required this.goal, this.compact = false});
+  const _GoalTile({required this.goal});
 
   @override
   Widget build(BuildContext context) {
@@ -77,15 +32,12 @@ class _GoalTile extends StatelessWidget {
       headline = 'Belum ada sisa uang tiap bulan';
       tone = C.coral;
     } else {
-      headline = '± ${durationLabel(plan.monthsNeeded!)} lagi';
-      tone = plan.onTrack == false ? C.peach : C.lime;
+      headline = 'Sekitar ${durationLabel(plan.monthsNeeded!)} lagi';
+      tone = plan.onTrack == false ? C.peach : C.accent;
     }
 
     return Bento(
-      onTap: () => compact
-          ? Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const GoalsScreen()))
-          : showGoalEditor(context, goal: goal),
+      onTap: () => showGoalEditor(context, goal: goal),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -118,10 +70,10 @@ class _GoalTile extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           ClipRRect(
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
               value: plan.progress,
-              minHeight: 8,
+              minHeight: 6,
               backgroundColor: C.surface2,
               color: tone,
             ),
@@ -131,14 +83,8 @@ class _GoalTile extends StatelessWidget {
             headline,
             style: T.body(14.5, weight: FontWeight.w600, color: tone),
           ),
-          if (!compact) ...[
-            const SizedBox(height: 6),
-            ..._details(plan, acc?.name, money),
-          ] else if (plan.eta != null && !plan.done)
-            Text(
-              'Perkiraan tercapai ${_monthYear(plan.eta!)}',
-              style: T.label(12),
-            ),
+          const SizedBox(height: 6),
+          ..._details(plan, acc?.name, money),
         ],
       ),
     );
@@ -193,7 +139,7 @@ class _GoalTile extends StatelessWidget {
         final m = (p.remaining / faster).ceil();
         lines.add((
           Icons.lightbulb_rounded,
-          'Tambah 20% (${money(faster)}/bulan) → ${durationLabel(m)}.',
+          'Tambah 20% (${money(faster)}/bulan), tercapai dalam ${durationLabel(m)}.',
         ));
       }
     }
@@ -238,25 +184,7 @@ class GoalsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: C.surface2,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: C.text),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Text('Target', style: T.display(26)),
-              ],
-            ),
+            const BackHeader('Target'),
             const SizedBox(height: 18),
             for (final g in st.settings.goals) ...[
               _GoalTile(goal: g),
@@ -267,7 +195,7 @@ class GoalsScreen extends StatelessWidget {
               height: 56,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: C.lime,
+                  backgroundColor: C.accent,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
@@ -372,7 +300,7 @@ class _GoalSheetState extends State<_GoalSheet> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Hapus target?', style: T.display(20)),
         content: Text(
           'Saldo kantong dan transaksi tidak ikut terhapus.',
@@ -409,7 +337,7 @@ class _GoalSheetState extends State<_GoalSheet> {
       builder: (c, child) => Theme(
         data: Theme.of(c).copyWith(
           colorScheme: const ColorScheme.dark(
-            primary: C.lime,
+            primary: C.accent,
             onPrimary: Colors.black,
             surface: C.surface,
           ),
@@ -429,8 +357,8 @@ class _GoalSheetState extends State<_GoalSheet> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: BoxDecoration(
-              color: sel ? C.lime : C.surface2,
-              borderRadius: BorderRadius.circular(99),
+              color: sel ? C.accent : C.surface2,
+              borderRadius: BorderRadius.circular(12),
             ),
             child: ic == null
                 ? Text(
@@ -458,7 +386,7 @@ class _GoalSheetState extends State<_GoalSheet> {
       child: Container(
         decoration: const BoxDecoration(
           color: C.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: SafeArea(
@@ -512,7 +440,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                           width: 46,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: e == icon ? C.lime : C.surface2,
+                            color: e == icon ? C.accent : C.surface2,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Icon(
@@ -616,7 +544,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                   height: 56,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: C.lime,
+                      backgroundColor: C.accent,
                       foregroundColor: Colors.black,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),

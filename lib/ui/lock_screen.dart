@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../core/theme.dart';
 import '../state/app_state.dart';
-import 'components.dart';
 
 /// Menutupi seluruh aplikasi (termasuk sheet/dialog) sampai pemilik HP
 /// memverifikasi dengan sidik jari / wajah / PIN layar.
@@ -47,29 +46,22 @@ class _LockScreenState extends State<LockScreen> {
     final st = context.watch<AppState>();
     return Material(
       color: C.bg,
-      child: AuroraBackground(
-        child: SafeArea(
+      child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28),
             child: Column(children: [
               const Spacer(flex: 3),
               Container(
-                width: 96,
-                height: 96,
+                width: 72,
+                height: 72,
                 decoration: BoxDecoration(
-                  color: C.lime,
-                  borderRadius: BorderRadius.circular(32),
-                  boxShadow: [
-                    BoxShadow(
-                        color: C.lime.withValues(alpha: 0.35),
-                        blurRadius: 40,
-                        spreadRadius: 2),
-                  ],
+                  color: C.accent,
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Icon(Icons.lock_rounded, size: 44, color: Colors.black),
+                child: const Icon(Icons.lock_rounded, size: 32, color: Colors.black),
               ),
               const SizedBox(height: 28),
-              Text('Dompetku terkunci', style: T.display(28)),
+              Text('Dompetku terkunci', style: T.display(24)),
               const SizedBox(height: 8),
               Text(
                 st.email == null
@@ -130,10 +122,10 @@ class _LockScreenState extends State<LockScreen> {
                   height: 60,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: C.lime,
+                      backgroundColor: C.accent,
                       foregroundColor: Colors.black,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(22)),
+                          borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: busy ? null : _unlock,
                     icon: const Icon(Icons.fingerprint_rounded),
@@ -152,7 +144,6 @@ class _LockScreenState extends State<LockScreen> {
             ]),
           ),
         ),
-      ),
     );
   }
 }

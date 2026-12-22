@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase/supabase.dart' show PostgrestException;
 
 import '../data/sync_service.dart';
 import 'insights.dart';
@@ -111,7 +112,8 @@ class SharedMember {
   final String name;
   final bool me;
   final int total;
-  const SharedMember(this.user, this.name, this.me, this.total);
+  final String bank; // bank pilihannya (mode bank masing-masing)
+  const SharedMember(this.user, this.name, this.me, this.total, [this.bank = '']);
 }
 
 class SharedGoal {
@@ -123,11 +125,18 @@ class SharedGoal {
   final DateTime? deadline;
   final bool mine;
   final List<SharedMember> members;
-  final String bank; // mis. "BCA"
+  /// true = uang di bank masing-masing; false = satu rekening bersama.
+  final bool ownBanks;
+
+  /// false = rekening bersama masih rencana, belum dibuka.
+  final bool bankOpen;
+  final String bank; // rekening bersama, mis. "BCA"
   final String? holder; // user id pemegang rekening
   final String? holderName;
 
   const SharedGoal({
+    this.ownBanks = false,
+    this.bankOpen = true,
     this.bank = '',
     this.holder,
     this.holderName,
@@ -144,6 +153,7 @@ class SharedGoal {
   double get progress =>
       target <= 0 ? 0 : (collected / target).clamp(0.0, 1.0);
   int get remaining => max(0, target - collected);
+  SharedMember? get myself => members.where((m) => m.me).firstOrNull;
 
   /// Bagian rata per anggota yang masih kurang.
   int get sharePerMember =>
@@ -163,6 +173,8 @@ class SharedGoal {
       collected: n(o['collected']),
       deadline: dl is String ? DateTime.tryParse(dl) : null,
       mine: o['mine'] == true,
+      ownBanks: o['bank_mode'] == 'own',
+      bankOpen: o['bank_open'] != false,
       bank: o['bank'] is String ? o['bank'] as String : '',
       holder: o['holder'] is String ? o['holder'] as String : null,
       holderName: o['holder_name'] is String ? o['holder_name'] as String : null,
@@ -175,10 +187,21 @@ class SharedGoal {
                 m['name'] is String ? m['name'] as String : 'Anggota',
                 m['me'] == true,
                 n(m['total']),
+                m['bank'] is String ? m['bank'] as String : '',
               ),
       ],
     );
   }
+}
+
+/// Tempat menyimpan uang tabungan bersama.
+class GoalBank {
+  final bool own; // bank masing-masing
+  final String bank; // nama bank rekening bersama
+  final String? holder; // atas nama anggota; null = atas nama bersama
+  final bool open; // rekening bersama sudah dibuka
+  const GoalBank.own() : own = true, bank = '', holder = null, open = true;
+  const GoalBank.joint({this.bank = '', this.holder, this.open = true}) : own = false;
 }
 
 /// Semua panggilan server untuk fitur Teman & tabungan bersama.
@@ -220,13 +243,56 @@ class FriendsService {
   static String cleanCode(String code) =>
       code.toUpperCase().replaceAll(RegExp(r'[^0-9A-F]'), '');
 
-  static Future<void> setBank(String goal, String? holder, String bank) =>
-      SyncService.online(
-        (c, _) => c.rpc(
-          'set_goal_bank',
-          params: {'p_goal': goal, 'p_holder': holder, 'p_bank': bank},
-        ),
+  /// Atur tempat menyimpan uang tabungan bersama (hanya pemilik).
+  static Future<void> setBank(String goal, GoalBank b) =>
+      SyncService.online((c, _) async {
+        try {
+          await c.rpc('set_goal_bank_mode', params: {
+            'p_goal': goal,
+            'p_mode': b.own ? 'own' : 'joint',
+            'p_holder': b.holder,
+            'p_bank': b.bank,
+            'p_open': b.open,
+          });
+        } on PostgrestException catch (e) {
+          // Server belum memakai schema.sql terbaru: hanya bisa menyimpan
+          // rekening yang sudah ada atas nama satu anggota.
+          final legacy = !b.own && b.open && b.holder != null;
+          if (e.code != 'PGRST202' || !legacy) rethrow;
+          await c.rpc('set_goal_bank',
+              params: {'p_goal': goal, 'p_holder': b.holder, 'p_bank': b.bank});
+        }
+      });
+
+  /// Bank milikku sendiri di tabungan [goal] (hanya nama, tanpa nomor).
+  static Future<void> setMyBank(String goal, String bank) => SyncService.online(
+        (c, _) => c.rpc('set_my_goal_bank', params: {
+          'p_goal': goal,
+          'p_bank': bank.length > 40 ? bank.substring(0, 40) : bank,
+        }),
       );
+
+  // Rekening di HP ini yang dipakai untuk tiap tabungan bersama.
+  static const _accountsKey = 'shared_goal_accounts';
+
+  static Future<Map<String, String>> goalAccounts() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_accountsKey);
+    if (raw == null) return {};
+    try {
+      final m = jsonDecode(raw);
+      return {
+        if (m is Map)
+          for (final e in m.entries)
+            if (e.key is String && e.value is String)
+              e.key as String: e.value as String,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveGoalAccounts(Map<String, String> m) async =>
+      (await SharedPreferences.getInstance()).setString(_accountsKey, jsonEncode(m));
 
   static Future<List<Friend>> friends() => SyncService.online((c, _) async {
     final r = await c.rpc('friends_overview');
@@ -319,32 +385,34 @@ class FriendsService {
     }
   }
 
-  static Future<void> createShared({
+  /// Kembalikan id tabungan yang dibuat.
+  static Future<String> createShared({
     required String name,
     required String icon,
     required int target,
-    DateTime? deadline,
     required List<String> members,
-    String? holder,
-    String bank = '',
-  }) => SyncService.online((c, uid) async {
-    final id = await c.rpc(
-      'create_shared_goal',
-      params: {
-        'p_name': name,
-        'p_icon': icon,
-        'p_target': target,
-        'p_deadline': deadline?.toIso8601String().substring(0, 10),
-        'p_members': members,
-      },
-    );
-    if (id is String && (bank.isNotEmpty || holder != null)) {
-      await c.rpc(
-        'set_goal_bank',
-        params: {'p_goal': id, 'p_holder': holder ?? uid, 'p_bank': bank},
-      );
+    required GoalBank bank,
+  }) async {
+    final id = await SyncService.online((c, _) => c.rpc(
+          'create_shared_goal',
+          params: {
+            'p_name': name,
+            'p_icon': icon,
+            'p_target': target,
+            'p_deadline': null,
+            'p_members': members,
+          },
+        ));
+    if (id is! String) throw const OnlineError('Gagal membuat tabungan.');
+    try {
+      await setBank(id, bank);
+    } on OnlineError {
+      // Jangan tinggalkan tabungan tanpa tempat menyimpan uang.
+      await deleteShared(id);
+      rethrow;
     }
-  });
+    return id;
+  }
 
   static Future<void> addMember(String goal, String user) => SyncService.online(
     (c, _) => c.rpc('add_goal_member', params: {'p_goal': goal, 'p_user': user}),

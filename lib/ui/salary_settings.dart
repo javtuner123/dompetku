@@ -46,7 +46,7 @@ class SalarySettingsCard extends StatelessWidget {
           SwitchListTile(
             value: s.salaryAuto,
             activeThumbColor: Colors.black,
-            activeTrackColor: C.lime,
+            activeTrackColor: C.accent,
             title: Text(
               'Catat gaji otomatis',
               style: T.body(15, weight: FontWeight.w600),
@@ -93,7 +93,7 @@ class SalarySettingsCard extends StatelessWidget {
               SwitchListTile(
                 value: s.salaryCuti,
                 activeThumbColor: Colors.black,
-                activeTrackColor: C.lime,
+                activeTrackColor: C.accent,
                 title: Text('Kantor ikut cuti bersama',
                     style: T.body(15, weight: FontWeight.w600)),
                 subtitle: Text(
@@ -163,7 +163,7 @@ Future<R?> _sheet<R>(
   backgroundColor: C.surface,
   isScrollControlled: true,
   shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
   ),
   builder: (c) => SafeArea(
     child: Padding(
@@ -190,14 +190,14 @@ Widget _option(
 ) => Padding(
   padding: const EdgeInsets.only(bottom: 8),
   child: InkWell(
-    borderRadius: BorderRadius.circular(18),
+    borderRadius: BorderRadius.circular(14),
     onTap: onTap,
     child: Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: sel ? C.lime : C.surface2,
-        borderRadius: BorderRadius.circular(18),
+        color: sel ? C.accent : C.surface2,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,7 +279,7 @@ Future<int?> _pickDay(BuildContext context, int current) => _sheet<int>(
             child: Container(
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: d == current ? C.lime : C.surface2,
+                color: d == current ? C.accent : C.surface2,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
@@ -314,7 +314,7 @@ Future<int?> _amountDialog(BuildContext context, int initial) {
     context: context,
     builder: (d) => AlertDialog(
       backgroundColor: C.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text('Nominal gaji per bulan', style: T.display(20)),
       content: TextField(
         controller: c,
@@ -332,7 +332,7 @@ Future<int?> _amountDialog(BuildContext context, int initial) {
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: C.lime,
+            backgroundColor: C.accent,
             foregroundColor: Colors.black,
           ),
           onPressed: () => Navigator.pop(d, value()),

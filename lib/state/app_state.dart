@@ -41,6 +41,26 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Tabungan bersama (cache dari server) untuk Beranda.
   List<SharedGoal> sharedGoals = const [];
 
+  Map<String, String> _goalAccounts = {};
+
+  /// Rekeningku untuk tabungan bersama [g] (mode bank masing-masing).
+  /// Di HP lain dicocokkan lewat nama bank yang tersimpan di server.
+  Account? sharedGoalAccount(SharedGoal g) {
+    final linked = accountById(_goalAccounts[g.id]);
+    final bank = g.myself?.bank ?? '';
+    if (linked != null || bank.isEmpty) return linked;
+    return accounts
+        .where((a) => a.name.toLowerCase() == bank.toLowerCase())
+        .firstOrNull;
+  }
+
+  Future<void> setSharedGoalAccount(String goalId, Account a) async {
+    await FriendsService.setMyBank(goalId, a.name);
+    _goalAccounts = {..._goalAccounts, goalId: a.id};
+    await FriendsService.saveGoalAccounts(_goalAccounts);
+    notifyListeners();
+  }
+
   /// Ambil ulang tabungan bersama dari server (diam saat offline).
   Future<void> refreshShared() async {
     if (!requiresLogin || await FriendsService.cachedCode() == null) return;
@@ -289,6 +309,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(FriendsService.pushStats(FriendStats.of(insights)));
     }
     sharedGoals = await FriendsService.cachedShared();
+    _goalAccounts = await FriendsService.goalAccounts();
+    notifyListeners();
   }
 
   void _recompute() {
@@ -621,7 +643,19 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
   // ---------- Utang & piutang ----------
-  List<Debt> get debts => settings.debts;
+  List<Debt> _debtsFor = const [];
+  List<Txn> _debtTxns = const [];
+  List<Debt> _debts = const [];
+
+  /// Utang & piutang beserta transaksi pembayarannya.
+  List<Debt> get debts {
+    if (!identical(_debtsFor, settings.debts) || !identical(_debtTxns, txns)) {
+      _debtsFor = settings.debts;
+      _debtTxns = txns;
+      _debts = attachDebtPayments(settings.debts, txns);
+    }
+    return _debts;
+  }
 
   Future<bool> saveDebt(Debt d) async {
     final list = [...settings.debts];
@@ -631,7 +665,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       if (list.length >= Debt.maxItems) {
         // buang yang sudah lunas paling lama dulu
-        final j = list.indexWhere((x) => x.settled);
+        final done = {for (final x in debts) if (x.settled) x.id};
+        final j = list.indexWhere((x) => done.contains(x.id));
         if (j < 0) return false;
         list.removeAt(j);
       }
@@ -650,11 +685,23 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
               .where((d) => !(d.kind == kind && Debt.key(d.person) == Debt.key(person)))
               .toList()));
 
-  /// Catat pembayaran; kembalikan jumlah yang benar-benar terpakai.
-  Future<int> payDebt(String person, DebtKind kind, int amount) async {
-    final (list, used) = applyDebtPayment(settings.debts, person, kind, amount);
-    if (used > 0) await updateSettings(settings.copyWith(debts: list));
-    return used;
+  /// Catat pembayaran/cicilan; kembalikan jumlah yang benar-benar terpakai.
+  /// Dengan [accountId], saldo rekening itu ikut berubah.
+  Future<int> payDebt(String person, DebtKind kind, int amount,
+      {String? accountId}) async {
+    final r = buildDebtPayment(debts, person, kind, amount,
+        accountId: accountById(accountId)?.id,
+        at: DateTime.now(),
+        usedIds: {for (final t in txns) t.id});
+    if (r.used == 0) return 0;
+    // Transaksi dulu: bila terhenti di tengah, tidak ada utang yang tampak
+    // lunas tanpa saldo berkurang.
+    for (final t in r.txns) {
+      await LocalDb.instance.upsert(t);
+    }
+    await updateSettings(settings.copyWith(debts: r.debts));
+    if (r.txns.isNotEmpty) await _afterChange();
+    return r.used;
   }
 
   Future<void> deleteObligation(Obligation o) => updateSettings(

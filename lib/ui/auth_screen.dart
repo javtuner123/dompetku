@@ -127,8 +127,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
     return Scaffold(
       backgroundColor: C.bg,
-      body: AuroraBackground(
-        child: SafeArea(
+      body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(24, 36, 24, 24),
             children: [
@@ -138,15 +137,15 @@ class _AuthScreenState extends State<AuthScreen> {
                   height: 52,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                      color: C.lime, borderRadius: BorderRadius.circular(18)),
+                      color: C.accent, borderRadius: BorderRadius.circular(14)),
                   child: const Icon(Icons.account_balance_wallet_rounded,
                       size: 26, color: Colors.black),
                 ),
                 const SizedBox(width: 12),
-                Text('Dompetku', style: T.display(26)),
+                Text('Dompetku', style: T.display(20)),
               ]),
               const SizedBox(height: 40),
-              Text(title, style: T.display(34)),
+              Text(title, style: T.display(28)),
               const SizedBox(height: 8),
               Text(subtitle, style: T.body(15, color: C.muted)),
               const SizedBox(height: 28),
@@ -215,15 +214,15 @@ class _AuthScreenState extends State<AuthScreen> {
                   height: 60,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: busy ? C.surface2 : C.lime,
-                    borderRadius: BorderRadius.circular(22),
+                    color: busy ? C.surface2 : C.accent,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: busy
                       ? const SizedBox(
                           width: 24,
                           height: 24,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2.5, color: C.lime))
+                              strokeWidth: 2.5, color: C.accent))
                       : Text(cta, style: T.display(18, color: Colors.black)),
                 ),
               ),
@@ -241,21 +240,20 @@ class _AuthScreenState extends State<AuthScreen> {
                 Center(
                   child: TextButton(
                     onPressed: () => _go(_Mode.masuk),
-                    child: Text('‹ Kembali ke halaman masuk',
+                    child: Text('Kembali ke halaman masuk',
                         style: T.label(14, color: C.muted)),
                   ),
                 ),
             ],
           ),
         ),
-      ),
     );
   }
 
   Widget _tabs() => Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-            color: C.surface2, borderRadius: BorderRadius.circular(99)),
+            color: C.surface2, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
           for (final m in [_Mode.masuk, _Mode.daftar])
             Expanded(
@@ -266,7 +264,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: mode == m ? C.text : Colors.transparent,
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(m == _Mode.masuk ? 'Masuk' : 'Daftar',
                       style: T.label(14,

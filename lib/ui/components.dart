@@ -1,6 +1,3 @@
-import 'dart:math';
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
@@ -10,44 +7,133 @@ import '../data/models.dart';
 
 export '../core/icons.dart';
 
-/// Kartu "bento" membulat — elemen dasar seluruh UI.
+/// Kartu: dipakai hanya untuk mengelompokkan isi yang berkaitan.
 class Bento extends StatelessWidget {
   final Widget child;
   final Color color;
   final EdgeInsets padding;
   final double radius;
   final VoidCallback? onTap;
-  final Gradient? gradient;
   const Bento({
     super.key,
     required this.child,
     this.color = C.surface,
     this.padding = const EdgeInsets.all(18),
-    this.radius = 28,
+    this.radius = 20,
     this.onTap,
-    this.gradient,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final card = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: gradient == null ? color : null,
-        gradient: gradient,
+  Widget build(BuildContext context) => Material(
+        color: color,
         borderRadius: BorderRadius.circular(radius),
-        border: color == C.surface || color == C.surface2
-            ? Border.all(color: C.stroke)
-            : null,
-      ),
-      child: child,
-    );
-    if (onTap == null) return card;
-    return Pressable(onTap: onTap!, child: card);
-  }
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: padding,
+            child: SizedBox(width: double.infinity, child: child),
+          ),
+        ),
+      );
 }
 
-/// Efek "squish" saat ditekan — terasa hidup seperti app fintech modern.
+/// Judul halaman dengan tombol kembali.
+class BackHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const BackHeader(this.title, {super.key, this.trailing});
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        IconButton(
+          tooltip: 'Kembali',
+          padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.arrow_back_rounded, color: C.text),
+        ),
+        Expanded(child: Text(title, style: T.display(22))),
+        ?trailing,
+      ]);
+}
+
+/// Tombol aksi utama selebar layar (satu per layar/sheet).
+class PrimaryButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  final Color color;
+  const PrimaryButton(this.label, this.onPressed, {super.key, this.color = C.accent});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        height: 54,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: color,
+            disabledBackgroundColor: C.surface2,
+          ),
+          onPressed: onPressed,
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      );
+}
+
+/// Batang kemajuan polos.
+class ProgressLine extends StatelessWidget {
+  final double value;
+  final Color color;
+  const ProgressLine(this.value, {super.key, this.color = C.accent});
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: LinearProgressIndicator(
+          value: value.clamp(0.0, 1.0),
+          minHeight: 6,
+          backgroundColor: C.surface2,
+          color: color,
+        ),
+      );
+}
+
+/// Sheet bawah standar: pegangan, jarak keyboard, dan bisa digulir.
+Future<R?> showAppSheet<R>(BuildContext context, WidgetBuilder builder) =>
+    showModalBottomSheet<R>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: C.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (c) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(c).bottom),
+          child: SingleChildScrollView(child: Builder(builder: builder)),
+        ),
+      ),
+    );
+
+/// Konfirmasi tindakan yang menghapus sesuatu.
+Future<bool> confirmDelete(BuildContext context,
+        {required String title, required String body, String action = 'Hapus'}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title, style: T.display(19)),
+        content: Text(body, style: T.body(14, color: C.muted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.coral),
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Sedikit mengecil saat ditekan, sebagai tanda sentuhan diterima.
 class Pressable extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -68,71 +154,10 @@ class _PressableState extends State<Pressable> {
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
         child: AnimatedScale(
-          scale: _down ? 0.96 : 1,
+          scale: _down ? 0.98 : 1,
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
           child: widget.child,
-        ),
-      );
-}
-
-class Glass extends StatelessWidget {
-  final Widget child;
-  final double radius;
-  final EdgeInsets padding;
-  const Glass(
-      {super.key,
-      required this.child,
-      this.radius = 32,
-      this.padding = const EdgeInsets.all(8)});
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: C.surface.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-            ),
-            child: child,
-          ),
-        ),
-      );
-}
-
-/// Latar dengan "aurora blob" blur — tren mesh-gradient.
-class AuroraBackground extends StatelessWidget {
-  final Widget child;
-  final List<Color> colors;
-  const AuroraBackground(
-      {super.key,
-      required this.child,
-      this.colors = const [C.lime, C.lavender]});
-  @override
-  Widget build(BuildContext context) => Stack(children: [
-        const Positioned.fill(child: ColoredBox(color: C.bg)),
-        Positioned(
-          top: -140,
-          right: -90,
-          child: _blob(colors[0].withValues(alpha: 0.16), 320),
-        ),
-        Positioned(
-          top: 120,
-          left: -140,
-          child: _blob(colors[1].withValues(alpha: 0.13), 300),
-        ),
-        Positioned.fill(child: child),
-      ]);
-
-  Widget _blob(Color c, double size) => ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 80, sigmaY: 80),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
         ),
       );
 }
@@ -144,15 +169,15 @@ class SectionTitle extends StatelessWidget {
   const SectionTitle(this.title, {super.key, this.action, this.onAction});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 26, 4, 12),
-        child: Row(children: [
-          Expanded(child: Text(title, style: T.display(20))),
-          if (action != null)
-            GestureDetector(
-              onTap: onAction,
-              child: Text(action!, style: T.label(13, color: C.lime)),
-            ),
-        ]),
+        padding: const EdgeInsets.only(top: 22, bottom: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(children: [
+            Expanded(child: Text(title, style: T.display(17))),
+            if (action != null)
+              TextButton(onPressed: onAction, child: Text(action!)),
+          ]),
+        ),
       );
 }
 
@@ -167,7 +192,7 @@ class Chip2 extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration:
-            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
         child: icon == null
             ? Text(text, style: T.label(11.5, color: fg))
             : IconLabel(icon!, text, gap: 4, style: T.label(11.5, color: fg)),
@@ -184,8 +209,8 @@ class EmojiBadge extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: cat.color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(size * 0.34),
+          color: C.surface2,
+          borderRadius: BorderRadius.circular(size * 0.3),
         ),
         child: Icon(cat.icon, size: size * 0.5, color: cat.color),
       );
@@ -230,94 +255,19 @@ class TxTile extends StatelessWidget {
   }
 }
 
-/// Cincin progres dengan ujung membulat & glow.
-class Ring extends StatelessWidget {
-  final double value; // 0..1 (bisa >1)
-  final double size;
-  final double stroke;
-  final Color color;
-  final Widget? center;
-  const Ring(
-      {super.key,
-      required this.value,
-      this.size = 120,
-      this.stroke = 12,
-      this.color = C.lime,
-      this.center});
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: value),
-        duration: const Duration(milliseconds: 900),
-        curve: Curves.easeOutCubic,
-        builder: (_, v, _) => SizedBox(
-          width: size,
-          height: size,
-          child: CustomPaint(
-            painter: _RingPainter(v, stroke, v > 1 ? C.coral : color),
-            child: Center(child: center),
-          ),
-        ),
-      );
-}
-
-class _RingPainter extends CustomPainter {
-  final double v, stroke;
-  final Color color;
-  _RingPainter(this.v, this.stroke, this.color);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = (size.shortestSide - stroke) / 2;
-    final c = size.center(Offset.zero);
-    final rect = Rect.fromCircle(center: c, radius: r);
-    canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..color = Colors.white.withValues(alpha: 0.07));
-    final sweep = 2 * pi * v.clamp(0, 1);
-    if (sweep <= 0) return;
-    canvas.drawArc(
-        rect,
-        -pi / 2,
-        sweep,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke + 6
-          ..strokeCap = StrokeCap.round
-          ..color = color.withValues(alpha: 0.25)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
-    canvas.drawArc(
-        rect,
-        -pi / 2,
-        sweep,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..strokeCap = StrokeCap.round
-          ..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter o) => o.v != v || o.color != color;
-}
-
 /// Ikon dalam kotak membulat (pengganti emoji besar di kartu).
 class IconTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final double size;
-  const IconTile(this.icon, {super.key, this.color = C.lime, this.size = 46});
+  const IconTile(this.icon, {super.key, this.color = C.accent, this.size = 46});
   @override
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(size * 0.34),
+          color: C.surface2,
+          borderRadius: BorderRadius.circular(size * 0.3),
         ),
         child: Icon(icon, size: size * 0.52, color: color),
       );
@@ -354,7 +304,7 @@ class EmptyState extends StatelessWidget {
           Container(
             width: 64,
             height: 64,
-            decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(22)),
+            decoration: BoxDecoration(color: C.surface2, borderRadius: BorderRadius.circular(14)),
             child: Icon(icon, size: 30, color: C.muted),
           ),
           const SizedBox(height: 10),

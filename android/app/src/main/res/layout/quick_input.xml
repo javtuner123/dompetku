@@ -66,7 +66,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#8B8B9A"
+                android:textColor="#ABB0A7"
                 android:textSize="12sp" />
             <TextView
                 android:id="@+id/q_type_auto"
@@ -100,8 +100,8 @@
             android:paddingStart="18dp"
             android:paddingEnd="18dp"
             android:singleLine="true"
-            android:textColor="#F5F5F7"
-            android:textColorHint="#55556A"
+            android:textColor="#F0F0EA"
+            android:textColorHint="#868C83"
             android:textSize="17sp" />
         <ImageView
             android:id="@+id/q_mic"
@@ -121,7 +121,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:lineSpacingExtra="4dp"
-            android:textColor="#F5F5F7"
+            android:textColor="#F0F0EA"
             android:textSize="15sp"
             android:visibility="gone" />
 
@@ -140,7 +140,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Rp 0"
-                android:textColor="#55556A"
+                android:textColor="#868C83"
                 android:textSize="26sp"
                 android:textStyle="bold" />
             <TextView
@@ -151,7 +151,7 @@
                 android:ellipsize="end"
                 android:maxWidth="150dp"
                 android:maxLines="1"
-                android:textColor="#8B8B9A"
+                android:textColor="#ABB0A7"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -189,7 +189,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:textColor="#FF7A6B"
+            android:textColor="#E8967F"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -207,7 +207,7 @@
                 android:contentDescription="Buka aplikasi"
                 android:gravity="center"
                 android:text="↗"
-                android:textColor="#F5F5F7"
+                android:textColor="#F0F0EA"
                 android:textSize="20sp" />
             <TextView
                 android:id="@+id/q_save"

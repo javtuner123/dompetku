@@ -11,7 +11,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import 'components.dart';
 
-/// Kartu "Rekening" di Beranda: total saldo + saldo per rekening.
+/// Kartu "Rekening" di Beranda: saldo per rekening.
 class AccountsCard extends StatelessWidget {
   const AccountsCard({super.key});
 
@@ -38,107 +38,147 @@ class AccountsCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.add_rounded, size: 26, color: C.lime),
+            const Icon(Icons.add_rounded, size: 26, color: C.accent),
           ],
         ),
       );
     }
-    final total = st.totalBalance;
+    // Rekening utama di atas; sisanya lewat "Kelola".
+    final main = st.activeDefaultAccountId;
+    final list = [
+      ...st.accounts.where((a) => a.id == main),
+      ...st.accounts.where((a) => a.id != main),
+    ];
     return Bento(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Total saldo', style: T.label(12.5)),
-          const SizedBox(height: 4),
-          FittedBox(
-            child: Text(
-              rp(total),
-              style: T.display(30, color: total < 0 ? C.coral : C.text),
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            height: 78,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: st.accounts.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                if (i == st.accounts.length) {
-                  return _Tile(
-                    onTap: () => showAccountEditor(context),
-                    child: Center(
-                      child: const Icon(
-                        Icons.add_rounded,
-                        size: 26,
-                        color: C.lime,
-                      ),
-                    ),
-                  );
-                }
-                final a = st.accounts[i];
-                final bal = st.balances[a.id] ?? 0;
-                final isDefault = a.id == st.activeDefaultAccountId;
-                return _Tile(
-                  onTap: () => showAccountEditor(context, account: a),
-                  highlight: isDefault,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconLabel(
-                        AppIcons.of(a.icon),
-                        a.name,
-                        gap: 5,
-                        style: T.label(12.5, color: C.muted),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        rpShort(bal),
-                        style: T.display(17, color: bal < 0 ? C.coral : C.text),
-                      ),
-                    ],
-                  ),
-                );
-              },
+      padding: EdgeInsets.zero,
+      child: Column(children: [
+        for (final (i, a) in list.take(4).indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
+          InkWell(
+            onTap: () => showAccountEditor(context, account: a),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(children: [
+                Icon(AppIcons.of(a.icon), size: 22, color: C.muted),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(a.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.body(15)),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  rp(st.balances[a.id] ?? 0),
+                  style: T.body(15,
+                      weight: FontWeight.w600,
+                      color: (st.balances[a.id] ?? 0) < 0 ? C.coral : C.text),
+                ),
+              ]),
             ),
           ),
         ],
-      ),
+        if (list.length > 4)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('${list.length - 4} rekening lain', style: T.label(13)),
+            ),
+          ),
+      ]),
     );
   }
 }
 
-class _Tile extends StatelessWidget {
-  final Widget child;
-  final VoidCallback onTap;
-  final bool highlight;
-  const _Tile({
-    required this.child,
-    required this.onTap,
-    this.highlight = false,
+/// Satu baris pilihan rekening beserta saldonya; ketuk untuk mengganti.
+/// [noneLabel] = pilihan "tanpa rekening" (tidak ditampilkan bila null).
+class AccountField extends StatelessWidget {
+  final String label;
+  final String? selected;
+  final String? noneLabel;
+  final ValueChanged<String?> onChanged;
+  const AccountField({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onChanged,
+    this.noneLabel,
   });
 
-  @override
-  Widget build(BuildContext context) => Material(
-    color: C.surface2,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
-      side: highlight
-          ? BorderSide(color: C.lime.withValues(alpha: 0.6), width: 1.2)
-          : BorderSide.none,
-    ),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 64, maxWidth: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: child,
+  static const _none = '';
+
+  Future<void> _pick(BuildContext context, AppState st) async {
+    Widget row(BuildContext c, String id, IconData icon, String name, [int? balance]) =>
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon, color: C.muted),
+          title: Text(name, style: T.body(15.5, weight: FontWeight.w600)),
+          subtitle: balance == null ? null : Text(rp(balance), style: T.label(13)),
+          trailing: (selected ?? _none) == id
+              ? const Icon(Icons.check_rounded, color: C.accent)
+              : null,
+          onTap: () => Navigator.pop(c, id),
+        );
+    final id = await showAppSheet<String>(
+      context,
+      (c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: T.display(19)),
+          const SizedBox(height: 8),
+          for (final a in st.accounts)
+            row(c, a.id, AppIcons.of(a.icon), a.name, st.balances[a.id] ?? 0),
+          if (noneLabel != null) row(c, _none, Icons.block_rounded, noneLabel!),
+        ],
       ),
-    ),
-  );
+    );
+    if (id != null) onChanged(id == _none ? null : id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = context.watch<AppState>();
+    if (st.accounts.isEmpty) {
+      return Text(
+        'Belum ada rekening, jadi hanya dicatat tanpa mengubah saldo.',
+        style: T.body(13, color: C.muted),
+      );
+    }
+    final a = st.accountById(selected);
+    return Semantics(
+      button: true,
+      child: Material(
+        color: C.surface2,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _pick(context, st),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: T.label(12.5)),
+                  const SizedBox(height: 2),
+                  Text(
+                    a?.name ?? noneLabel ?? 'Pilih rekening',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.body(15.5, weight: FontWeight.w600),
+                  ),
+                ]),
+              ),
+              if (a != null)
+                Text(rp(st.balances[a.id] ?? 0), style: T.body(14, color: C.muted)),
+              const SizedBox(width: 4),
+              const Icon(Icons.expand_more_rounded, color: C.muted),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Baris pilihan rekening (dipakai di form transaksi).
@@ -164,7 +204,7 @@ class AccountPicker extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: sel ? C.text : C.surface2,
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: icon == null
               ? Text(
@@ -361,7 +401,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: current == 0 ? C.lime : C.surface2,
+                    backgroundColor: current == 0 ? C.accent : C.surface2,
                     foregroundColor: current == 0 ? Colors.black : C.text,
                   ),
                   onPressed: () => Navigator.pop(c, 0),
@@ -381,7 +421,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                         height: 40,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: d == current ? C.lime : C.surface2,
+                          color: d == current ? C.accent : C.surface2,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -408,8 +448,8 @@ class _AccountSheetState extends State<_AccountSheet> {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: sel ? C.lime : C.surface2,
-        borderRadius: BorderRadius.circular(99),
+        color: sel ? C.accent : C.surface2,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
         label,
@@ -444,7 +484,7 @@ class _AccountSheetState extends State<_AccountSheet> {
       text = 'Dengan saldo ${rp(bal)}, bunganya Rp 0 (di bawah tingkat bunga).';
     } else {
       text =
-          'Bunga bersih ± ${rp(r.net)} $per'
+          'Bunga bersih sekitar ${rp(r.net)} $per'
           '${r.tax > 0 ? '\n(kotor ${rp(r.gross)} − pajak 20% ${rp(r.tax)})' : '\n(tanpa pajak: saldo di bank ini ≤ Rp 7,5 jt)'}';
     }
     return Container(
@@ -482,7 +522,7 @@ class _AccountSheetState extends State<_AccountSheet> {
         : (
             Icons.info_outline_rounded,
             'Cukup yakin${host.isEmpty ? '' : ' · sumber $host'} · cocokkan dengan mutasi pertama',
-            C.lime,
+            C.accent,
           );
     return IconLabel(icon, text, style: T.body(12, color: color));
   }
@@ -494,9 +534,9 @@ class _AccountSheetState extends State<_AccountSheet> {
     final hint = _preset?.hint;
     Widget dayBtn(int d, ValueChanged<int> onPick, {String? label}) => Material(
       color: C.surface2,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         onTap: () => _pickDay(d, onPick),
         child: Container(
           width: 128,
@@ -600,7 +640,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                 ),
                 GestureDetector(
                   onTap: () => setState(() => waive = 0),
-                  child: Text('Hapus', style: T.label(12.5, color: C.lime)),
+                  child: Text('Hapus', style: T.label(12.5, color: C.accent)),
                 ),
               ],
             ),
@@ -638,7 +678,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                       onTap: () => setState(() => tiers = const []),
                       child: Text(
                         'Ganti jadi satu angka',
-                        style: T.label(12.5, color: C.lime),
+                        style: T.label(12.5, color: C.accent),
                       ),
                     ),
                   ],
@@ -706,7 +746,8 @@ class _AccountSheetState extends State<_AccountSheet> {
             contentPadding: EdgeInsets.zero,
             dense: true,
             value: tax,
-            activeThumbColor: C.lime,
+            activeThumbColor: Colors.black,
+            activeTrackColor: C.accent,
             onChanged: (v) => setState(() => tax = v),
             title: Text('Potong pajak bunga 20%', style: T.body(14)),
             subtitle: Text(
@@ -849,7 +890,7 @@ class _AccountSheetState extends State<_AccountSheet> {
     Navigator.pop(context);
     m.showSnackBar(
       SnackBar(
-        content: Text('${rp(res.$2)} dipindah: ${from.name} → ${res.$1.name}'),
+        content: Text('${rp(res.$2)} dipindah: ${from.name} ke ${res.$1.name}'),
       ),
     );
   }
@@ -861,7 +902,7 @@ class _AccountSheetState extends State<_AccountSheet> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Hapus ${a.name}?', style: T.display(20)),
         content: Text(
           'Transaksinya tetap tersimpan, hanya tidak lagi terhubung ke rekening ini.',
@@ -901,7 +942,7 @@ class _AccountSheetState extends State<_AccountSheet> {
       child: Container(
         decoration: const BoxDecoration(
           color: C.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: SafeArea(
@@ -949,7 +990,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                           width: 46,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: sel ? C.lime : C.surface2,
+                            color: sel ? C.accent : C.surface2,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Icon(
@@ -1041,7 +1082,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                   height: 56,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: C.lime,
+                      backgroundColor: C.accent,
                       foregroundColor: Colors.black,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
@@ -1124,7 +1165,7 @@ class _TransferDialogState extends State<_TransferDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     backgroundColor: C.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     title: Text('Pindah dari ${widget.from.name}', style: T.display(20)),
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -1147,7 +1188,7 @@ class _TransferDialogState extends State<_TransferDialog> {
                   ),
                 ),
                 selected: a.id == to.id,
-                selectedColor: C.lime,
+                selectedColor: C.accent,
                 labelStyle: T.label(
                   13,
                   color: a.id == to.id ? Colors.black : C.text,
@@ -1181,7 +1222,7 @@ class _TransferDialogState extends State<_TransferDialog> {
       ),
       FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: C.lime,
+          backgroundColor: C.accent,
           foregroundColor: Colors.black,
         ),
         onPressed: () {
@@ -1213,7 +1254,7 @@ Future<int?> _amountDialog(
     context: context,
     builder: (d) => AlertDialog(
       backgroundColor: C.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Text(title, style: T.display(20)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1240,7 +1281,7 @@ Future<int?> _amountDialog(
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: C.lime,
+            backgroundColor: C.accent,
             foregroundColor: Colors.black,
           ),
           onPressed: () => Navigator.pop(d, _AccountSheetState._parse(c.text)),
@@ -1292,29 +1333,7 @@ class AccountsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
-            Row(
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: C.surface2,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 18,
-                      color: C.text,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Text('Rekening & kantong', style: T.display(24)),
-              ],
-            ),
+            const BackHeader('Rekening & kantong'),
             const SizedBox(height: 18),
             if (st.serverOutdated) ...[
               Bento(
@@ -1375,7 +1394,7 @@ class AccountsScreen extends StatelessWidget {
                               Icons.star_rounded,
                               'Rekening utama',
                               gap: 4,
-                              style: T.label(12, color: C.lime),
+                              style: T.label(12, color: C.accent),
                             ),
                           if (a.auto.active)
                             Text(
@@ -1406,7 +1425,7 @@ class AccountsScreen extends StatelessWidget {
               height: 56,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: C.lime,
+                  backgroundColor: C.accent,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),

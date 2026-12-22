@@ -36,11 +36,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final isCurrent = sameDay(month, monthStart(DateTime.now()));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        Text('Analisis', style: T.display(30)),
+        Text('Analisis', style: T.display(26)),
         const SizedBox(height: 4),
-        Text('Pemasukan vs pengeluaran, bulan demi bulan.',
+        Text('Ke mana uangmu pergi tiap bulan.',
             style: T.body(13.5, color: C.muted)),
         const SizedBox(height: 18),
         MonthSwitcher(
@@ -49,16 +49,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             onChange: (m) => setState(() => month = m)),
         const SizedBox(height: 14),
 
-        // KPI bento
-        Row(children: [
-          Expanded(child: _kpi('Masuk', rpShort(inc), C.mint)),
-          const SizedBox(width: 10),
-          Expanded(child: _kpi('Keluar', rpShort(exp), C.coral)),
-          const SizedBox(width: 10),
-          Expanded(
-              child: _kpi('Ditabung', inc == 0 ? '—' : pct(rate),
-                  rate >= 0.2 ? C.lime : (rate >= 0 ? C.peach : C.coral))),
-        ]),
+        Bento(
+          child: Row(children: [
+            Expanded(child: _kpi('Masuk', rp(inc), C.mint)),
+            const SizedBox(width: 14),
+            Expanded(child: _kpi('Keluar', rp(exp), C.coral)),
+            const SizedBox(width: 14),
+            Expanded(
+                child: _kpi('Ditabung', inc == 0 ? 'Belum ada' : pct(rate),
+                    rate >= 0 ? C.text : C.coral)),
+          ]),
+        ),
 
         // 1. Tren 6 bulan
         const SectionTitle('Tren 6 bulan'),
@@ -143,15 +144,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  Widget _kpi(String label, String value, Color color) => Bento(
-        radius: 22,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: T.label(12)),
-          const SizedBox(height: 6),
-          FittedBox(child: Text(value, style: T.display(20, color: color))),
-        ]),
-      );
+  Widget _kpi(String label, String value, Color color) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: T.label(12.5)),
+        const SizedBox(height: 4),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: T.display(17, color: color))),
+      ]);
 
   Widget _legend(Color c, String s) => Row(children: [
         Container(
@@ -188,11 +186,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 const SizedBox(width: 10),
                 SizedBox(
-                  width: 74,
+                  width: 104,
                   child: Text(
                     s.changeVsLastMonth == null
                         ? pct(s.share)
-                        : '${pct(s.share)} ${s.changeVsLastMonth! >= 0 ? '▲' : '▼'}${pct(s.changeVsLastMonth!.abs())}',
+                        : '${pct(s.share)}, ${s.changeVsLastMonth! >= 0 ? 'naik' : 'turun'} ${pct(s.changeVsLastMonth!.abs())}',
                     textAlign: TextAlign.right,
                     style: T.label(11,
                         color: s.changeVsLastMonth == null
@@ -237,13 +235,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
+            reservedSize: 28,
             getTitlesWidget: (v, meta) {
               final m = months[v.toInt()].month;
               final sel = sameDay(m, month);
               return SideTitleWidget(
                 meta: meta,
                 child: Text(monthShort(m),
-                    style: T.label(11.5, color: sel ? C.lime : C.muted)),
+                    style: T.label(11.5, color: sel ? C.accent : C.muted)),
               );
             },
           ),
@@ -306,6 +305,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ]),
         ),
+        const SizedBox(width: 10),
         if (ratio != null)
           Chip2(
             ratio <= 1
@@ -381,6 +381,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
+            reservedSize: 28,
             interval: 7,
             getTitlesWidget: (v, meta) => SideTitleWidget(
               meta: meta,

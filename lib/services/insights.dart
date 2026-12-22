@@ -300,7 +300,7 @@ class Insights {
     if (monthTx.isEmpty) {
       return const [
         Advice('wave', 'Mulai dari satu catatan',
-            'Catat pemasukan bulan ini dulu, lalu pengeluaran harian lewat widget. Rekomendasi akan makin akurat setelah ±7 hari data.',
+            'Catat pemasukan bulan ini dulu, lalu pengeluaran harian lewat widget. Rekomendasi akan makin akurat setelah sekitar 7 hari.',
             Tone.info),
       ];
     }
@@ -343,7 +343,7 @@ class Insights {
       final over = projectedExpense - cap;
       final cut = (over / max(1, daysLeft)).round();
       out.add(Advice('trend_down', 'Proyeksi bocor ${rpShort(over)}',
-          'Dengan ritme sekarang (${rpShort(avgDailyExpense)}/hari), total bulan ini ≈ ${rp(projectedExpense)}. Kurangi ±${rpShort(cut)} per hari untuk kembali aman.',
+          'Dengan ritme sekarang (${rpShort(avgDailyExpense)}/hari), total bulan ini sekitar ${rp(projectedExpense)}. Kurangi sekitar ${rpShort(cut)} per hari untuk kembali aman.',
           Tone.warn));
     }
 
@@ -372,7 +372,7 @@ class Insights {
     final smallSum = small.fold<int>(0, (a, t) => a + t.amount);
     if (small.length >= 8 && monthExpense > 0 && smallSum / monthExpense > 0.12) {
       out.add(Advice('leak', 'Bocor halus: ${rpShort(smallSum)}',
-          '${small.length} transaksi kecil (≤ Rp30rb) = ${pct(smallSum / monthExpense)} pengeluaran. Kalau dikurangi separuhnya, kamu hemat ≈ ${rpShort(smallSum / 2 / dayIndex * daysTotal)} sebulan.',
+          '${small.length} transaksi kecil (≤ Rp30rb) = ${pct(smallSum / monthExpense)} pengeluaran. Kalau dikurangi separuhnya, kamu hemat sekitar ${rpShort(smallSum / 2 / dayIndex * daysTotal)} sebulan.',
           Tone.info));
     }
 
@@ -395,8 +395,8 @@ class Insights {
 
     // 7. Kebiasaan mencatat
     if (streak >= 7) {
-      out.add(Advice('streak', 'Streak $streak hari!',
-          'Konsisten mencatat adalah 80% dari kontrol keuangan. Pertahankan!',
+      out.add(Advice('streak', 'Mencatat $streak hari berturut-turut',
+          'Catatan yang lengkap membuat batas harian dan perkiraanmu lebih tepat.',
           Tone.good));
     }
     return out;
@@ -428,9 +428,9 @@ class Insights {
       final treat = left - toEf - toGoal;
       final months = (efGap / max(1, toEf)).ceil();
       return [
-        Advice('emergency', 'Sisa ±${rpShort(left)}: prioritaskan dana darurat',
+        Advice('emergency', 'Sisa sekitar ${rpShort(left)}: prioritaskan dana darurat',
             'Saran alokasi: ${rpShort(toEf)} (60%) ke dana darurat, ${rpShort(toGoal)} (30%) tabungan tujuan, ${rpShort(treat)} (10%) self-reward.\n'
-                'Target dana darurat ${rp(efTarget)} (3× pengeluaran) — kurang ${rp(efGap)}, tercapai ±$months bulan lagi.',
+                'Target dana darurat ${rp(efTarget)} (3 kali pengeluaran bulanan), kurang ${rp(efGap)}, tercapai sekitar $months bulan lagi.',
             Tone.good),
       ];
     }
@@ -438,7 +438,7 @@ class Insights {
     final toLong = (left * 0.3).round();
     final treat = left - toGoal - toLong;
     return [
-      Advice('growth', 'Dana darurat aman — sisa ±${rpShort(left)}',
+      Advice('growth', 'Dana darurat aman, sisa sekitar ${rpShort(left)}',
           'Saran alokasi: ${rpShort(toGoal)} (50%) tabungan tujuan (liburan, gadget, DP), ${rpShort(toLong)} (30%) tabungan/investasi jangka panjang sesuai profil risikomu, ${rpShort(treat)} (20%) self-reward tanpa rasa bersalah.',
           Tone.good),
     ];

@@ -96,8 +96,11 @@ class _AddSheetState extends State<AddSheet> {
       }
       return;
     }
-    _debt = isEdit ? null : DebtParser.parse(v);
     final st = context.read<AppState>();
+    _debt = isEdit
+        ? null
+        : DebtParser.parseWithAccounts(
+            v, [for (final a in st.accounts) (a.id, a.name)]);
     final many = QuickParser.parseMany(
       v,
       defaultType: _tabType,
@@ -144,13 +147,10 @@ class _AddSheetState extends State<AddSheet> {
       child: Row(
         children: [
           Expanded(
-            child: IconLabel(
+            child: Text(
               _typeManual
-                  ? Icons.pan_tool_alt_rounded
-                  : Icons.auto_awesome_rounded,
-              _typeManual
-                  ? 'Jenis dipilih manual'
-                  : 'Jenis ditebak otomatis · ketuk di atas untuk ganti',
+                  ? 'Jenis kamu pilih sendiri'
+                  : 'Jenis ditebak dari kalimatmu. Salah? Ketuk di atas.',
               style: T.label(12, color: C.muted),
             ),
           ),
@@ -169,9 +169,14 @@ class _AddSheetState extends State<AddSheet> {
 
   bool get isEdit => widget.editing != null;
   int get amount => int.tryParse(digits) ?? 0;
-  List<Category> get cats =>
-      type == TxType.expense ? expenseCategories : incomeCategories;
-  Color get accent => type == TxType.expense ? C.lime : C.mint;
+  List<Category> get cats => [
+    // Pembayaran utang tetap menampilkan kategorinya saat diubah.
+    if (isEdit)
+      for (final c in debtCategories)
+        if (c.key == widget.editing!.category && c.type == type) c,
+    ...(type == TxType.expense ? expenseCategories : incomeCategories),
+  ];
+  Color get accent => type == TxType.expense ? C.accent : C.mint;
 
   void _press(String k) {
     HapticFeedback.selectionClick();
@@ -218,7 +223,7 @@ class _AddSheetState extends State<AddSheet> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: c.withValues(alpha: 0.4)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -233,7 +238,7 @@ class _AddSheetState extends State<AddSheet> {
           child: FilledButton(
             style: FilledButton.styleFrom(backgroundColor: c, foregroundColor: Colors.black),
             onPressed: () => _confirmDebt(d, amt: amt),
-            child: const Text('Cek & simpan ke Utang & piutang'),
+            child: const Text('Cek lalu simpan'),
           ),
         ),
         const SizedBox(height: 4),
@@ -252,6 +257,7 @@ class _AddSheetState extends State<AddSheet> {
       person: d.person,
       amount: (amt ?? 0) > 0 ? amt : null,
       payment: d.payment,
+      accountId: d.accountId,
       heard: heard ?? quick.text.trim(),
     );
     if (saved && mounted) nav.pop();
@@ -311,7 +317,7 @@ class _AddSheetState extends State<AddSheet> {
                   leading: Icon(AppIcons.of(a.icon), color: C.text),
                   title: Text(a.name, style: T.body(15)),
                   trailing: a.id == id
-                      ? const Icon(Icons.check_rounded, color: C.lime)
+                      ? const Icon(Icons.check_rounded, color: C.accent)
                       : null,
                   onTap: () => Navigator.pop(c, a.id),
                 ),
@@ -326,14 +332,14 @@ class _AddSheetState extends State<AddSheet> {
         constraints: const BoxConstraints(maxWidth: 96),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: spoken ? C.lime.withValues(alpha: 0.15) : C.surface,
-          borderRadius: BorderRadius.circular(99),
+          color: spoken ? C.accent.withValues(alpha: 0.15) : C.surface,
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
           acc?.name ?? 'Rekening',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: T.label(11.5, color: spoken ? C.lime : C.muted),
+          style: T.label(11.5, color: spoken ? C.accent : C.muted),
         ),
       ),
     );
@@ -451,7 +457,7 @@ class _AddSheetState extends State<AddSheet> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Hapus transaksi?', style: T.display(20)),
         content: IconLabel(
           t.cat.icon,
@@ -483,7 +489,7 @@ class _AddSheetState extends State<AddSheet> {
         content: const Text('Transaksi dihapus'),
         action: SnackBarAction(
           label: 'Urungkan',
-          textColor: C.lime,
+          textColor: C.accent,
           onPressed: () => st.restore(t),
         ),
       ),
@@ -498,7 +504,7 @@ class _AddSheetState extends State<AddSheet> {
       child: Container(
         decoration: const BoxDecoration(
           color: C.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         child: SafeArea(
@@ -553,7 +559,7 @@ class _AddSheetState extends State<AddSheet> {
                   decoration: InputDecoration(
                     counterText: '',
                     prefixIcon: Icon(
-                      Icons.auto_awesome_rounded,
+                      Icons.edit_rounded,
                       color: accent,
                       size: 20,
                     ),
@@ -595,7 +601,7 @@ class _AddSheetState extends State<AddSheet> {
                                 ? '0'
                                 : rp(amount).replaceFirst('Rp ', ''),
                             style: T.display(
-                              54,
+                              46,
                               color: amount == 0 ? C.faint : accent,
                             ),
                           ),
@@ -624,7 +630,7 @@ class _AddSheetState extends State<AddSheet> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: sel ? c.color : C.surface2,
-                            borderRadius: BorderRadius.circular(99),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: IconLabel(
                             c.icon,
@@ -669,9 +675,9 @@ class _AddSheetState extends State<AddSheet> {
                   const SizedBox(width: 8),
                   Material(
                     color: C.surface2,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(14),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(14),
                       onTap: _pickDate,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -706,7 +712,7 @@ class _AddSheetState extends State<AddSheet> {
                     disabledBackgroundColor: C.surface2,
                     disabledForegroundColor: C.faint,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                   onPressed: (amount > 0 || _multiReady) ? _save : null,
@@ -736,7 +742,7 @@ class _AddSheetState extends State<AddSheet> {
     padding: const EdgeInsets.all(4),
     decoration: BoxDecoration(
       color: C.surface2,
-      borderRadius: BorderRadius.circular(99),
+      borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
       children: [
@@ -749,9 +755,9 @@ class _AddSheetState extends State<AddSheet> {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: type == t
-                      ? (t == TxType.expense ? C.lime : C.mint)
+                      ? (t == TxType.expense ? C.accent : C.mint)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   t == TxType.expense ? 'Pengeluaran' : 'Pemasukan',
@@ -780,13 +786,16 @@ class _AddSheetState extends State<AddSheet> {
         for (final k in keys)
           Material(
             color: C.surface2,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             child: InkWell(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(14),
               onTap: () => _press(k),
               onLongPress: k == '⌫' ? () => setState(() => digits = '') : null,
               child: Center(
-                child: Text(k, style: T.display(22, weight: FontWeight.w500)),
+                child: k == '⌫'
+                    ? const Icon(Icons.backspace_outlined,
+                        size: 22, color: C.text, semanticLabel: 'Hapus angka')
+                    : Text(k, style: T.display(22, weight: FontWeight.w500)),
               ),
             ),
           ),
@@ -803,7 +812,7 @@ class _AddSheetState extends State<AddSheet> {
       builder: (c, child) => Theme(
         data: Theme.of(c).copyWith(
           colorScheme: const ColorScheme.dark(
-            primary: C.lime,
+            primary: C.accent,
             onPrimary: Colors.black,
             surface: C.surface,
           ),

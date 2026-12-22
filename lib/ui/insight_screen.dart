@@ -19,55 +19,39 @@ class InsightScreen extends StatelessWidget {
     final health = _healthScore(ins.savingsRate, ins.todayProgress,
         ins.projectedExpense, ins.monthIncome, ins.streak);
 
+    final tone = health >= 70 ? C.mint : (health >= 45 ? C.peach : C.coral);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        Text('Saran', style: T.display(30)),
+        Text('Saran', style: T.display(26)),
         const SizedBox(height: 4),
         Text('Dihitung dari pola transaksimu bulan ini.',
             style: T.body(13.5, color: C.muted)),
         const SizedBox(height: 18),
 
         // Skor kesehatan keuangan
-        Bento(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF2A2350), C.surface],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+        Text('Skor dompet bulan ini', style: T.label(13.5)),
+        const SizedBox(height: 2),
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Text('$health', style: T.display(40)),
+          Text(' dari 100', style: T.body(15, color: C.muted)),
+          const Spacer(),
+          Text(
+            health >= 70 ? 'Sehat' : (health >= 45 ? 'Bisa lebih baik' : 'Perlu dihemat'),
+            style: T.body(15, weight: FontWeight.w600, color: tone),
           ),
-          child: Row(children: [
-            Ring(
-              value: health / 100,
-              size: 104,
-              stroke: 11,
-              color: health >= 70 ? C.lime : (health >= 45 ? C.peach : C.coral),
-              center: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text('$health', style: T.display(30)),
-                Text('/100', style: T.label(10.5)),
-              ]),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Skor Dompet', style: T.label(12.5)),
-                const SizedBox(height: 4),
-                Text(
-                    health >= 70
-                        ? 'Sehat & terkendali'
-                        : health >= 45
-                            ? 'Lumayan, ada celah'
-                            : 'Perlu rem darurat',
-                    style: T.display(18)),
-                const SizedBox(height: 10),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  Chip2('Tabung ${ins.monthIncome == 0 ? '—' : pct(ins.savingsRate)}'),
-                  Chip2('Proyeksi ${rpShort(ins.projectedExpense)}'),
-                ]),
-              ]),
-            ),
-          ]),
-        ),
+        ]),
+        const SizedBox(height: 10),
+        ProgressLine(health / 100, color: tone),
         const SizedBox(height: 12),
+        Text(
+          [
+            if (ins.monthIncome > 0) 'Tersisa ${pct(ins.savingsRate)} dari pemasukan.',
+            'Perkiraan pengeluaran sampai akhir bulan ${rp(ins.projectedExpense)}.',
+          ].join(' '),
+          style: T.body(14, color: C.muted),
+        ),
+        const SizedBox(height: 22),
 
         for (final a in advice) ...[
           AdviceCard(a),
@@ -77,9 +61,9 @@ class InsightScreen extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: Text(
-            'Saran di atas adalah aturan budgeting umum (dana darurat, 50/30/20, dll.) '
-            'berdasarkan data yang kamu catat — bukan nasihat keuangan/investasi profesional.',
-            style: T.body(11.5, color: C.faint),
+            'Dihitung dengan aturan umum mengatur uang, dari data yang kamu catat. '
+            'Ini tidak menggantikan nasihat perencana keuangan.',
+            style: T.body(12.5, color: C.faint),
           ),
         ),
       ],
