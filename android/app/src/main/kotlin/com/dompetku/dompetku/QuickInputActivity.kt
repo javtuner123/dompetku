@@ -58,6 +58,8 @@ class QuickInputActivity : Activity() {
     private var amount: Long? = null
     private var note = ""
     private var saving = false
+    /** Kalimat butuh layar cek di aplikasi (tanggal, pindah saldo, utang, ...). */
+    private var inApp = false
     /** >1 transaksi dalam satu kalimat (mis. hasil suara). */
     private var multi: List<QuickParser.Result> = emptyList()
 
@@ -185,6 +187,8 @@ class QuickInputActivity : Activity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            // Utamakan paket bahasa di HP, supaya suara tidak dikirim ke internet.
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         try {
@@ -247,6 +251,7 @@ class QuickInputActivity : Activity() {
 
     private fun reparse(force: Boolean = false) {
         val raw = text.text.toString()
+        inApp = SpokenText.needsApp(raw)
         if (raw.isBlank()) {
             multi = emptyList()
             amount = null
@@ -327,10 +332,11 @@ class QuickInputActivity : Activity() {
         findViewById<TextView>(R.id.q_note_preview).text = if (isMulti) "" else note
 
         val save = findViewById<TextView>(R.id.q_save)
-        val ready = if (isMulti) multi.all { it.amount != null } else a != null
+        val ready = inApp || if (isMulti) multi.all { it.amount != null } else a != null
         save.background = pill(if (ready) (if (isMulti) LIME else accent) else CHIP, 14)
         save.setTextColor(if (ready) BLACK else FAINT)
         save.text = when {
+            inApp -> "Cek di aplikasi"
             isMulti -> "Simpan ${multi.size} transaksi"
             income -> "Simpan pemasukan"
             else -> "Simpan pengeluaran"
@@ -396,6 +402,10 @@ class QuickInputActivity : Activity() {
 
     private fun save() {
         if (saving) return
+        if (inApp) {
+            openApp("dompetku://voice?text=" + Uri.encode(text.text.toString().trim()))
+            return
+        }
         if (multi.isNotEmpty()) {
             saveMulti()
             return
@@ -458,11 +468,11 @@ class QuickInputActivity : Activity() {
         finish()
     }
 
-    private fun openApp() {
+    private fun openApp(uri: String = "dompetku://open") {
         startActivity(
             Intent(this, MainActivity::class.java)
                 .setAction("es.antonborri.home_widget.action.LAUNCH")
-                .setData(Uri.parse("dompetku://open"))
+                .setData(Uri.parse(uri))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         finish()

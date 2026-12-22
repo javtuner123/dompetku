@@ -25,20 +25,83 @@ object SpokenText {
     private val numTok = Regex("""^\d+(?:[.,]\d+)?$""")
     private val tokRe = Regex("""\S+""")
 
-    fun normalize(input: String): String {
-        if (input.isEmpty()) return input
+    private fun ci(p: String) = Regex(p, RegexOption.IGNORE_CASE)
+
+    /** Sebutan nominal sehari-hari. */
+    private val slang = listOf(
+        ci("""\bgo\s?ceng\b""") to "5 ribu",
+        ci("""\bse\s?ceng\b""") to "1 ribu",
+        ci("""\bnoceng\b""") to "2 ribu",
+        ci("""\bce\s?ban\b""") to "10 ribu",
+        ci("""\bnoban\b""") to "20 ribu",
+        ci("""\bgo\s?ban\b""") to "50 ribu",
+        ci("""\bjigo(?:\s+(?:ribu|rb))?\b""") to "25 ribu",
+        ci("""\bgo\s?cap(?:\s+(?:ribu|rb))?\b""") to "50 ribu",
+        ci("""\bpek\s?go(?:\s+(?:ribu|rb))?\b""") to "150 ribu",
+        ci("""\bgo\s?pek\b""") to "500",
+        ci("""\bce\s?pek\b""") to "100",
+        ci("""\b(?:rebu(?:an)?|ribuan)\b""") to "ribu",
+        ci("""\b(?:jutaan|jeti|jete)\b""") to "juta",
+        ci("""\bsejeti\b""") to "sejuta",
+        ci("""(?<=\d)(?:\s*-?\s*an)(?=\s+(?:ribu|rb|juta|jt)\b)""") to "",
+        ci("""(?<=\d)(\s*)(rb|jt|k)an\b""") to " \$2",
+        ci("""(?<=\d)\s*perak\b""") to "",
+        ci("""\bseperempat\s+juta\b""") to "250 ribu",
+    )
+
+    private const val AMT = """(?:rp\.?\s*)?\d[\d.,]*\s*(?:ribu|rb|k|juta|jt)?"""
+    private val fixAmount = ci(
+        AMT + """((?:\s*,?\s*\b(?:eh+|salah|ralat|koreksi|maksudnya|maksudku|maksud saya|maksud aku|sori|sorry|maaf|bukan|tapi|deh|ding|duh)\b)+)\s*,?\s*(?=(?:rp\.?\s*)?\d)"""
+    )
+    private val notButAmount = ci(
+        """\bbukan\s+""" + AMT + """\s*,?\s*(?:tapi|melainkan)\s+(?=(?:rp\.?\s*)?\d)"""
+    )
+    private val strongFix = ci("""\b(?:eh+|salah|ralat|koreksi|maksud\w*)\b""")
+    private val fixWord = ci(
+        """\b(?!(?:ribu|rb|juta|jt)\b)[a-z]{3,}\s*,?\s+(?:(?:eh+|ralat)\s*,?\s+(?:bukan|salah|maksudnya|maksud saya)|ralat|maksudnya)\s*,?\s+(?=[a-z]{2,})"""
+    )
+
+    /** Ralat di tengah ucapan: "20 ribu eh bukan 25 ribu" -> "25 ribu". */
+    private fun corrected(t: String) = t
+        .replace(notButAmount, "")
+        .replace(fixAmount) { if (strongFix.containsMatchIn(it.groupValues[1])) "" else it.value }
+        .replace(fixWord, "")
+
+    /**
+     * Kalimat yang butuh layar cek di aplikasi: tanggal, pindah saldo,
+     * tabungan, cicilan, dan utang. Pop-up hanya menyimpan transaksi biasa.
+     */
+    private val richer = ci(
+        """\b(?:kemarin|kemaren|kmrn|semalam|semalem|(?:lalu|silam)\s*$|\w+\s+(?:hari|minggu|pekan|bulan)\s+(?:yang\s+|yg\s+)?lalu|se(?:minggu|bulan)\s+(?:yang\s+)?lalu|minggu\s+lalu|malam\s+tadi|tadi\s+malam|tanggal|tgl|\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|hari\s+(?:senin|selasa|rabu|kamis|jumat|sabtu|minggu)|(?:senin|selasa|rabu|kamis|jumat|sabtu)\s+(?:lalu|kemarin)""" +
+            """|(?:me)?nabung\w*|tabung\w*|celengan|\w*sisih\w*|setor\w*|nyetor|cicil\w*|nyicil|mencicil|angsur\w*|kpr|kos|kosan|kost|sewa|langganan|asuransi|kontrakan|iuran""" +
+            """|\w*utang\w*|\w*pinj[ae]m\w*|minj[ae]m\w*|kasbon|\w*talang\w*|balikin|lunas\w*""" +
+            """|tarik|narik|ambil\s+(?:uang|duit|tunai|cash)|top\s?up|transfer|tf|trf|nransfer|pindah\w*|mindah\w*|geser)\b"""
+    )
+
+    fun needsApp(text: String) = richer.containsMatchIn(text)
+
+    fun normalize(raw: String): String {
+        if (raw.isEmpty()) return raw
+        var input = raw
+        for ((re, to) in slang) input = input.replace(re, to)
         val toks = tokRe.findAll(input).toList()
         val out = StringBuilder()
         var last = 0
         var i = 0
         while (i < toks.size) {
             var j = i
-            while (j < toks.size && isNumTok(toks, j)) j++
+            while (j < toks.size && isNumTok(toks, j)) {
+                // "dua | dua puluh ribu", "tanggal lima | dua puluh ribu"
+                if (j > i && unitTok(toks[j - 1].value) && unitTok(toks[j].value)) break
+                j++
+            }
             if (j > i) {
                 val run = (i until j).map { toks[it].value.lowercase() }
                 val hasWord = run.any { it in words && it !in big }
                 val bigCount = run.count { it in big }
-                val v = if (hasWord || bigCount >= 2) value(run) else null
+                // "1 juta 200" = 1.200.000
+                val tail = run.size == 3 && run[1] == "juta" && Regex("[1-9]\\d\\d").matches(run[2])
+                val v = if (hasWord || bigCount >= 2 || tail) value(run) else null
                 if (v != null) {
                     out.append(input, last, toks[i].range.first)
                     out.append(v.toString())
@@ -50,16 +113,23 @@ object SpokenText {
             }
         }
         out.append(input.substring(last))
-        return out.toString()
+        return corrected(out.toString()
             .replace(Regex("""\s*\brupiah\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s+"""), " ")
-            .trim()
+            .trim())
     }
+
+    private fun unitTok(t: String) = t.lowercase() in digits || numTok.matches(t)
 
     private fun isNumTok(toks: List<MatchResult>, j: Int): Boolean {
         val t = toks[j].value.lowercase()
         if (t == "setengah") {
-            return j + 1 < toks.size && toks[j + 1].value.lowercase() in big
+            fun isBig(k: Int): Boolean {
+                if (k < 0 || k >= toks.size) return false
+                val w = toks[k].value.lowercase()
+                return w in big || w == "sejuta" || w == "seribu"
+            }
+            return isBig(j + 1) || isBig(j - 1)
         }
         if (t in words) return true
         if (numTok.matches(t)) {
@@ -73,7 +143,8 @@ object SpokenText {
         var total = 0.0
         var group = 0.0
         var small = 0.0
-        for (t in run) {
+        var unit = 0.0
+        for ((i, t) in run.withIndex()) {
             val d = digits[t]
             when {
                 d != null -> small += d
@@ -90,23 +161,30 @@ object SpokenText {
                 t == "puluh" -> small = (if (small == 0.0) 1.0 else small) * 10
                 t == "seratus" -> group += 100
                 t == "ratus" -> { group += (if (small == 0.0) 1.0 else small) * 100; small = 0.0 }
-                t == "setengah" -> small += 0.5
-                t == "seribu" -> total += 1_000
-                t == "sejuta" -> total += 1_000_000
+                t == "setengah" -> if (run.getOrNull(i + 1) in big) small += 0.5 else total += unit / 2
+                t == "seribu" -> { unit = 1_000.0; total += unit }
+                t == "sejuta" -> { unit = 1_000_000.0; total += unit }
                 t in big -> {
                     val g = group + small
-                    total += (if (g == 0.0) 1.0 else g) * big.getValue(t)
+                    unit = big.getValue(t).toDouble()
+                    total += (if (g == 0.0) 1.0 else g) * unit
                     group = 0.0
                     small = 0.0
                 }
             }
         }
-        val v = (total + group + small).roundToLong()
+        var rest = group + small
+        // "sejuta dua ratus" = 1.200.000, "dua juta lima" = 2.500.000
+        if (unit == 1_000_000.0) {
+            if (rest >= 100 && rest < 1000) rest *= 1000
+            if (rest >= 1 && rest < 10) rest *= 100_000
+        }
+        val v = (total + rest).roundToLong()
         return if (v > 0) v else null
     }
 
     private val sep = Regex(
-        """\s*(?:,(?!\d)|;|\b(?:dan|terus|trus|lalu|sama|kemudian|habis itu|abis itu|plus|serta)\b)\s*""",
+        """\s*(?:,(?!\d)|;|\b(?:dan|terus|trus|(?<!(?:hari|minggu|pekan|bulan|tahun|yang|yg|senin|selasa|rabu|kamis|jumat|sabtu) )lalu|sama|kemudian|habis itu|abis itu|plus|serta)\b)\s*""",
         RegexOption.IGNORE_CASE
     )
 

@@ -5,6 +5,7 @@ import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'salary_settings.dart';
 import 'theme_screen.dart';
+import 'voice_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
@@ -174,6 +175,14 @@ class SettingsScreen extends StatelessWidget {
                   }
                 }),
               ]),
+            ),
+
+            const SectionTitle('Catat dengan suara'),
+            Bento(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: _row(Icons.mic_rounded, 'Suara tanpa internet', '',
+                  () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const VoiceScreen()))),
             ),
 
             const SectionTitle('Aplikasi'),

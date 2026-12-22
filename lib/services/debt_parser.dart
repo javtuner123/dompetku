@@ -146,7 +146,13 @@ class DebtParser {
         for (final k in l)
           if (!k.contains(' ')) k,
     'beli', 'bayarin', 'jajan', 'ongkos', 'biaya', 'modal', 'keperluan', 'urusan',
-  }..removeAll(_honorific);
+  }
+    ..removeAll(_honorific)
+    // "utang mama 50rb": mama = nama, bukan kategori keluarga.
+    ..removeAll(const {
+      'mama', 'mamah', 'mami', 'emak', 'bunda', 'papa', 'papah', 'ayah', 'abah',
+      'kakak', 'adik', 'nenek', 'kakek', 'mertua', 'sepupu', 'ponakan',
+    });
 
   static bool _skip(String w) =>
       _things.contains(w) ||

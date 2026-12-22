@@ -32,6 +32,20 @@ iv_block = iv_block[:iv_block.index('];')]
 iv = re.findall(r"'([^']*)'", iv_block.split('[', 1)[1])
 
 
+def word_list(name):
+    b = SRC[SRC.index(f'static const {name} = <String>['):]
+    return re.findall(r"'([^']*)'", b[:b.index('];')].split('[', 1)[1])
+
+
+def regex_of(name):
+    b = SRC[SRC.index(f'static final {name} ='):]
+    return re.search(r"r'(.*?)',?\n?\s*[,)]", b, re.S).group(1)
+
+
+people = word_list('people')
+not_names = word_list('notNames')
+
+
 def kt_map(entries):
     return '\n'.join(f'        {q(k)} to listOf({", ".join(q(w) for w in kws)}),' for k, kws in entries)
 
@@ -72,6 +86,81 @@ object QuickParser {{
 
     /** Kata kerja menerima -> pemasukan. */
     val incomeVerbs: List<String> = listOf({", ".join(q(w) for w in iv)})
+
+    private val people = setOf({", ".join(q(w) for w in people)})
+    private val notNames = setOf({", ".join(q(w) for w in not_names)})
+    private val sender = Regex("""{regex_of('_sender')}""")
+    private val toOther = Regex("""{regex_of('_toOther')}""")
+    private val moneyFrom = Regex("""{regex_of('_moneyFrom')}""")
+    private val comesIn = Regex("""{regex_of('_comesIn')}""")
+    private val lead = Regex("""{regex_of('_lead')}""", RegexOption.IGNORE_CASE)
+    private val tail = Regex("""{regex_of('_tail')}""", RegexOption.IGNORE_CASE)
+
+    private fun isKeyword(w: String) =
+        expenseKeywords.values.any {{ w in it }} || incomeKeywords.values.any {{ w in it }}
+
+    /** "ibu transfer 200 ribu", "uang jajan dari ibu": uangnya datang ke kita. */
+    private fun isIncoming(lower: String, paying: Boolean, thing: Boolean): Boolean {{
+        val m = sender.find(lower)
+        if (m != null) {{
+            val who = m.groupValues[1].trim().split(" ")
+            val known = who.first() in people
+            val rest = m.groupValues[3]
+            val next = Regex("[a-z]+").find(rest)?.value ?: ""
+            val name = known || who.all {{ it.length > 2 && it !in notNames && !isKeyword(it) }}
+            if (name && !toOther.containsMatchIn(rest) && next !in people) {{
+                if (m.groupValues[2] != "bayar") return true
+                if (known && match(rest, expenseKeywords) == null) return true
+            }}
+        }}
+        if (paying) return false
+        if (moneyFrom.containsMatchIn(lower)) return true
+        return !thing && comesIn.containsMatchIn(lower)
+    }}
+
+    /** Bentuk lain dan salah dengar: "bensinnya", "parkiran", "bengsin". */
+    private fun loose(lower: String, dict: Map<String, List<String>>): Pair<String, Int>? {{
+        for (m in Regex("[a-z]{{5,}}").findAll(lower)) {{
+            val w = m.value
+            if (w in people || w in notNames) continue
+            val forms = listOf("nya", "kan", "an", "in", "ku")
+                .filter {{ w.endsWith(it) && w.length - it.length >= 3 }}
+                .map {{ w.dropLast(it.length) }}
+            for ((k, kws) in dict) if (forms.any {{ it in kws }}) return k to m.range.first
+            if (w.length < 6) continue
+            for ((k, kws) in dict) for (kw in kws) {{
+                if (kw.length >= 5 && kw[0] == w[0] && oneTypo(kw, w)) return k to m.range.first
+            }}
+        }}
+        return null
+    }}
+
+    private fun oneTypo(a: String, b: String): Boolean {{
+        if (kotlin.math.abs(a.length - b.length) > 1) return false
+        val i = a.commonPrefixWith(b).length
+        val x = a.substring(i)
+        val y = b.substring(i)
+        if (x.isEmpty() || y.isEmpty()) return true
+        return x.drop(1) == y.drop(1) || x.drop(1) == y || x == y.drop(1)
+    }}
+
+    private val shares = mapOf("berdua" to 2, "bertiga" to 3, "berempat" to 4, "berlima" to 5, "berenam" to 6)
+
+    /** "2 x 15 ribu", "3 kopi masing-masing 20 ribu", "150 ribu dibagi 3". */
+    private fun scaled(amount: Long, before: String, after: String): Long {{
+        val all = "$before $after"
+        val div = Regex("""\\b(?:dibagi|di bagi|bagi|patungan)\\s+(\\d{{1,2}}|berdua|bertiga|berempat|berlima|berenam)\\b(?!\\s*(?:ribu|rb|juta|jt))""").find(all)
+        if (div != null) {{
+            val n = shares[div.groupValues[1]] ?: div.groupValues[1].toIntOrNull() ?: 1
+            return if (n >= 2) Math.round(amount.toDouble() / n) else amount
+        }}
+        val mul = Regex("""(?:^|\\s)(\\d{{1,2}})\\s*(?:x|kali|@)\\s*$""").find(before)
+            ?: Regex("""^\\s*(?:x|kali)\\s*(\\d{{1,2}})\\b""").find(after)
+            ?: if (Regex("""\\b(?:masing[- ]masing|satunya|satuannya|per (?:orang|porsi|bungkus|gelas|buah|biji))\\b""").containsMatchIn(all))
+                Regex("""(?:^|\\s)(\\d{{1,2}})(?=\\s+[a-z])""").find(all) else null
+        val n = mul?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        return if (n >= 1) amount * n else amount
+    }}
 
     private val amountRe = Regex(
         """(rp\\.?\\s*)?(\\d+(?:[.,]\\d+)*)\\s*(ribu|rb|k|juta|jt|miliar|m)?(?![a-z])""",
@@ -124,6 +213,9 @@ object QuickParser {{
                 }}
             }}
         }}
+        used?.let {{ u ->
+            amount = amount?.let {{ scaled(it, lower.substring(0, u.range.first), lower.substring(u.range.last + 1)) }}
+        }}
         if (amount != null && (amount <= 0 || amount > 1_000_000_000_000L)) amount = null
 
         // ---- Tipe & kategori ----
@@ -131,13 +223,19 @@ object QuickParser {{
         var detected = false
         if (lower.startsWith("+")) {{ income = true; detected = true }}
         else if (lower.startsWith("-")) {{ income = false; detected = true }}
-        val inc = match(lower, incomeKeywords)
-        val exp = match(lower, expenseKeywords)
+        var inc = match(lower, incomeKeywords)
+        var exp = match(lower, expenseKeywords)
+        if (inc == null && exp == null) {{
+            exp = loose(lower, expenseKeywords)
+            if (exp == null) inc = loose(lower, incomeKeywords)
+        }}
         val ev = match(lower, expenseVerbs.keys.associateWith {{ listOf(it) }})
         val iv = match(lower, mapOf("v" to incomeVerbs))
         if (!detected) {{
             var t: Boolean? = null
-            if (ev != null || iv != null) {{
+            if (isIncoming(lower, ev != null, exp != null)) {{
+                t = true
+            }} else if (ev != null || iv != null) {{
                 t = !(ev != null && (iv == null || ev.second < iv.second))
             }} else if (inc != null && (exp == null || inc.second <= exp.second)) {{
                 t = true
@@ -160,6 +258,9 @@ object QuickParser {{
             .replace(Regex("\\\\s+([,.])"), "\\$1")
             .trim()
             .replace(Regex("[,.\\\\-:]+$"), "")
+            .trim()
+            .replaceFirst(lead, "")
+            .replaceFirst(tail, "")
             .trim()
         if (note.isNotEmpty()) note = note[0].uppercaseChar() + note.substring(1)
         if (note.length > 60) note = note.substring(0, 60)

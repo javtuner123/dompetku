@@ -313,18 +313,29 @@ class _ObligationTile extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Form bayar
 
-Future<void> showPaySheet(BuildContext context, ObligationStatus s) =>
-    showModalBottomSheet(
+/// true bila pembayarannya disimpan. Nilai awal bisa diisi dari suara.
+Future<bool> showPaySheet(
+  BuildContext context,
+  ObligationStatus s, {
+  int? amount,
+  String? accountId,
+  DateTime? at,
+}) async =>
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => _PaySheet(s),
-    );
+      builder: (_) => _PaySheet(s, amount: amount, accountId: accountId, at: at),
+    ) ??
+    false;
 
 class _PaySheet extends StatefulWidget {
   final ObligationStatus s;
-  const _PaySheet(this.s);
+  final int? amount;
+  final String? accountId;
+  final DateTime? at;
+  const _PaySheet(this.s, {this.amount, this.accountId, this.at});
   @override
   State<_PaySheet> createState() => _PaySheetState();
 }
@@ -332,9 +343,9 @@ class _PaySheet extends StatefulWidget {
 class _PaySheetState extends State<_PaySheet> {
   late final Obligation o = widget.s.o;
   late final DateTime month = widget.s.nextMonth!;
-  late final amount = TextEditingController(text: dotsRp(o.amount));
-  late String? accountId = o.accountId;
-  DateTime at = DateTime.now();
+  late final amount = TextEditingController(text: dotsRp(widget.amount ?? o.amount));
+  late String? accountId = widget.accountId ?? o.accountId;
+  late DateTime at = widget.at ?? DateTime.now();
   String? error;
   bool busy = false;
 
@@ -366,7 +377,7 @@ class _PaySheetState extends State<_PaySheet> {
     await st.payObligation(o, month, amount: v, at: paidAt, accountId: accountId);
     HapticFeedback.lightImpact();
     if (!mounted) return;
-    Navigator.pop(context);
+    Navigator.pop(context, true);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${o.name}: tercatat sudah dibayar')),
     );

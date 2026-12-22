@@ -13,6 +13,112 @@ import '../state/app_state.dart';
 import 'accounts.dart' show AccountField, RupiahFormatter, showAccountEditor;
 import 'components.dart';
 
+/// Setor ke / ambil dari tabungan bersama. true bila tersimpan.
+Future<bool> showSharedDeposit(
+  BuildContext context,
+  SharedGoal g, {
+  bool take = false,
+  int? startAmount,
+  String? fromId,
+  String heard = '',
+}) async {
+  final m = ScaffoldMessenger.maybeOf(context);
+  void toast(String t) => m?.showSnackBar(SnackBar(content: Text(t)));
+  final st = context.read<AppState>();
+  final amount = TextEditingController(
+      text: (startAmount ?? 0) > 0 ? rp(startAmount!).replaceFirst('Rp ', '') : '');
+  // Bank masing-masing: uang hanya pindah antar rekeningku sendiri.
+  final mine = g.ownBanks ? st.sharedGoalAccount(g) : null;
+  if (g.ownBanks && mine == null) {
+    toast('Pilih dulu bankmu di tabungan ${g.name}, lewat menu Teman.');
+    return false;
+  }
+  String? accountId = fromId ?? st.activeDefaultAccountId;
+  if (accountId == mine?.id) accountId = null;
+  final myTotal = g.myself?.total ?? 0;
+  int value() => int.tryParse(amount.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+
+  final ok = await showAppSheet<bool>(
+    context,
+    (_) => StatefulBuilder(builder: (c, set) {
+      final v = value();
+      final tooMuch = take && v > myTotal;
+      final other = st.accountById(accountId);
+      final moves = mine != null && other != null && other.id != mine.id;
+      final String hint;
+      if (tooMuch) {
+        hint = 'Setoranmu hanya ${rp(myTotal)}.';
+      } else if (moves) {
+        hint = take
+            ? 'Dipindah dari ${mine.name} ke ${other.name}. Bukan pemasukan.'
+            : 'Dipindah dari ${other.name} ke ${mine.name}. Bukan pengeluaran.';
+      } else if (mine != null) {
+        hint = 'Uangnya tetap di ${mine.name}, saldo tidak berubah.';
+      } else if (other != null) {
+        hint = take
+            ? 'Dicatat sebagai pemasukan ke ${other.name}.'
+            : 'Dicatat sebagai pengeluaran dari ${other.name}.';
+      } else {
+        hint = 'Hanya dicatat di tabungan bersama.';
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(take ? 'Ambil dari ${g.name}' : 'Setor ke ${g.name}', style: T.display(20)),
+        if (heard.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('Kamu bilang: "$heard"', style: T.body(13.5, color: C.muted)),
+        ],
+        const SizedBox(height: 16),
+        TextField(
+          controller: amount,
+          autofocus: (startAmount ?? 0) <= 0,
+          keyboardType: TextInputType.number,
+          inputFormatters: [RupiahFormatter()],
+          onChanged: (_) => set(() {}),
+          style: T.display(24),
+          decoration: const InputDecoration(labelText: 'Nominal', prefixText: 'Rp '),
+        ),
+        const SizedBox(height: 12),
+        AccountField(
+          label: take ? 'Masuk ke rekening' : 'Ambil dari rekening',
+          selected: accountId,
+          noneLabel: mine == null ? 'Jangan ubah saldo' : 'Biarkan di ${mine.name}',
+          onChanged: (id) => set(() => accountId = id == mine?.id ? null : id),
+        ),
+        const SizedBox(height: 10),
+        Text(hint, style: T.body(13.5, color: tooMuch ? C.coral : C.muted)),
+        const SizedBox(height: 18),
+        PrimaryButton(take ? 'Ambil' : 'Setor',
+            v <= 0 || tooMuch ? null : () => Navigator.pop(c, true)),
+      ]);
+    }),
+  );
+  final v = value();
+  if (ok != true || v <= 0 || v > 1000000000000) return false;
+  try {
+    await FriendsService.deposit(g.id, take ? -v : v, '');
+    final other = st.accountById(accountId);
+    if (mine != null) {
+      if (other != null) {
+        await st.transfer(take ? mine : other, take ? other : mine, v);
+      }
+    } else if (other != null) {
+      await st.add(
+        type: take ? TxType.income : TxType.expense,
+        amount: v,
+        category: take ? 'masuk_lain' : 'keluarga',
+        note: 'Tabungan bersama: ${g.name}',
+        accountId: other.id,
+      );
+    }
+    toast(take ? 'Diambil ${rp(v)}' : 'Disetor ${rp(v)}');
+    await st.refreshShared();
+    return true;
+  } on OnlineError catch (e) {
+    toast(e.message);
+    return false;
+  }
+}
+
 /// Teman: kode teman, permintaan, saling pantau (tanpa nominal), dan
 /// tabungan bersama. Semuanya butuh internet.
 class FriendsScreen extends StatefulWidget {
@@ -674,86 +780,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _deposit(SharedGoal g, {bool take = false}) async {
-    final st = context.read<AppState>();
-    final amount = TextEditingController();
-    // Bank masing-masing: uang hanya pindah antar rekeningku sendiri.
-    final mine = g.ownBanks ? st.sharedGoalAccount(g) : null;
-    String? accountId = st.activeDefaultAccountId;
-    if (accountId == mine?.id) accountId = null;
-    final myTotal = g.myself?.total ?? 0;
-    int value() => int.tryParse(amount.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-
-    final ok = await showAppSheet<bool>(
-      context,
-      (_) => StatefulBuilder(builder: (c, set) {
-        final v = value();
-        final tooMuch = take && v > myTotal;
-        final other = st.accountById(accountId);
-        final moves = mine != null && other != null && other.id != mine.id;
-        final String hint;
-        if (tooMuch) {
-          hint = 'Setoranmu hanya ${rp(myTotal)}.';
-        } else if (moves) {
-          hint = take
-              ? 'Dipindah dari ${mine.name} ke ${other.name}. Bukan pemasukan.'
-              : 'Dipindah dari ${other.name} ke ${mine.name}. Bukan pengeluaran.';
-        } else if (mine != null) {
-          hint = 'Uangnya tetap di ${mine.name}, saldo tidak berubah.';
-        } else if (other != null) {
-          hint = take
-              ? 'Dicatat sebagai pemasukan ke ${other.name}.'
-              : 'Dicatat sebagai pengeluaran dari ${other.name}.';
-        } else {
-          hint = 'Hanya dicatat di tabungan bersama.';
-        }
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(take ? 'Ambil dari ${g.name}' : 'Setor ke ${g.name}', style: T.display(20)),
-          const SizedBox(height: 16),
-          TextField(
-            controller: amount,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [RupiahFormatter()],
-            onChanged: (_) => set(() {}),
-            style: T.display(24),
-            decoration: const InputDecoration(labelText: 'Nominal', prefixText: 'Rp '),
-          ),
-          const SizedBox(height: 12),
-          AccountField(
-            label: take ? 'Masuk ke rekening' : 'Ambil dari rekening',
-            selected: accountId,
-            noneLabel: mine == null ? 'Jangan ubah saldo' : 'Biarkan di ${mine.name}',
-            onChanged: (id) => set(() => accountId = id == mine?.id ? null : id),
-          ),
-          const SizedBox(height: 10),
-          Text(hint, style: T.body(13.5, color: tooMuch ? C.coral : C.muted)),
-          const SizedBox(height: 18),
-          PrimaryButton(take ? 'Ambil' : 'Setor',
-              v <= 0 || tooMuch ? null : () => Navigator.pop(c, true)),
-        ]);
-      }),
-    );
-    final v = value();
-    if (ok != true || v <= 0 || v > 1000000000000) return;
-    await _run(() async {
-      await FriendsService.deposit(g.id, take ? -v : v, '');
-      final other = st.accountById(accountId);
-      if (mine != null) {
-        if (other != null) {
-          await st.transfer(take ? mine : other, take ? other : mine, v);
-        }
-      } else if (other != null) {
-        await st.add(
-          type: take ? TxType.income : TxType.expense,
-          amount: v,
-          category: take ? 'masuk_lain' : 'keluarga',
-          note: 'Tabungan bersama: ${g.name}',
-          accountId: other.id,
-        );
-      }
-      _toast(take ? 'Diambil ${rp(v)}' : 'Disetor ${rp(v)}');
-      await _load();
-    });
+    if (await showSharedDeposit(context, g, take: take)) await _run(_load);
   }
 
   Future<void> _editBank(SharedGoal g) async {

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 /// Input suara memakai pengenal suara bawaan Android (Google), bahasa
-/// Indonesia. Audio diproses oleh layanan suara HP, bukan oleh Dompetku.
+/// Indonesia, dengan permintaan bekerja tanpa internet (paket bahasa di HP).
 class VoiceService {
   static const _native = MethodChannel('dompetku/native');
 
@@ -19,6 +19,17 @@ class VoiceService {
       rethrow;
     } on MissingPluginException {
       throw const VoiceUnavailable();
+    }
+  }
+
+  /// Buka pengaturan input suara HP (tempat mengunduh bahasa offline).
+  static Future<bool> openSettings() async {
+    try {
+      return await _native.invokeMethod<bool>('voiceSettings') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 }

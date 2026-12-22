@@ -63,6 +63,8 @@ class MainActivity : FlutterFragmentActivity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            // Utamakan paket bahasa di HP, supaya suara tidak dikirim ke internet.
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         try {
@@ -72,6 +74,19 @@ class MainActivity : FlutterFragmentActivity() {
             voiceResult = null
             result.error("unavailable", "Input suara tidak tersedia", null)
         }
+    }
+
+    /** Pengaturan input suara HP, tempat mengunduh bahasa offline. */
+    private fun openVoiceSettings(): Boolean {
+        for (action in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_SETTINGS)) {
+            try {
+                startActivity(Intent(action))
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // coba halaman berikutnya
+            }
+        }
+        return false
     }
 
     @Deprecated("Deprecated in Java")
@@ -110,6 +125,7 @@ class MainActivity : FlutterFragmentActivity() {
                         ))
                     }
                     "listen" -> listen(result)
+                    "voiceSettings" -> result.success(openVoiceSettings())
                     "installApk" -> result.success(installApk(call.arguments as? String))
                     "setSecure" -> {
                         applySecure(call.arguments as? Boolean ?: true)

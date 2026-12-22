@@ -69,6 +69,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showAddSheet(context);
       });
+    } else if (uri.host == 'voice') {
+      // Kalimat dari pop-up home screen; hanya diisikan untuk dicek dulu.
+      final t = (uri.queryParameters['text'] ?? '').trim();
+      if (t.isEmpty) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showAddSheet(context, heard: t.length > 200 ? t.substring(0, 200) : t);
+      });
     } else if (uri.host == 'audit') {
       setState(() => tab = 1);
     }
