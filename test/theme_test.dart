@@ -28,6 +28,11 @@ void main() {
         for (final c in [p.accent, p.mint, p.coral, p.peach, p.sky]) {
           expect(contrast(p.on, c), greaterThan(4.5), reason: '$why $c');
         }
+        // Teks kecil di kartu sisa uang (Beranda).
+        for (final c in [p.accent, p.coral]) {
+          final soft = Color.alphaBlend(p.on.withValues(alpha: 0.86), c);
+          expect(contrast(soft, c), greaterThan(4.5), reason: '$why soft $c');
+        }
       }
     }
   });

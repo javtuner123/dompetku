@@ -70,7 +70,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 22),
           const UpdateCard(),
           _Money(ins: ins),
-          const SizedBox(height: 22),
+          const SizedBox(height: 12),
           _Today(ins: ins, onTap: () => goTo(1)),
 
           if (st.obligations.attention.isNotEmpty) ...[
@@ -175,51 +175,56 @@ class _Money extends StatelessWidget {
   Widget build(BuildContext context) {
     final cap = ins.s.monthlyBudget > 0 ? ins.s.monthlyBudget : ins.monthIncome;
     final used = cap == 0 ? 0.0 : ins.monthExpense / cap;
+    final minus = ins.spendable < 0;
+    final soft = C.on.withValues(alpha: 0.86);
     Widget side(String label, int v, Color c, TxType type) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+          child: Bento(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
             onTap: () => _open(context, HistoryScreen(type: type)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: T.label(13)),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(rp(v), style: T.display(17, color: c)),
-                ),
-              ]),
-            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: T.label(13)),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(rp(v), style: T.display(17, color: c)),
+              ),
+            ]),
           ),
         );
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Sisa uang', style: T.label(14)),
-      const SizedBox(height: 2),
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(rp(ins.spendable),
-            style: T.display(38, color: ins.spendable < 0 ? C.coral : C.text)),
+    return Column(children: [
+      // Satu-satunya kartu berwarna penuh di Beranda: angka yang paling dicari.
+      Bento(
+        color: minus ? C.coral : C.accent,
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Sisa uang', style: T.label(14, color: soft)),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(rp(ins.spendable), style: T.display(38, color: C.on)),
+          ),
+          if (cap == 0 && !ins.hasAccounts) ...[
+            const SizedBox(height: 6),
+            Text('Catat pemasukan atau tambah rekening supaya sisa uang terhitung.',
+                style: T.body(14, color: soft)),
+          ],
+          if (cap > 0) ...[
+            const SizedBox(height: 14),
+            ProgressLine(used, color: C.on, track: C.on.withValues(alpha: 0.18)),
+            const SizedBox(height: 8),
+            Text(
+              '${pct(used)} ${ins.s.monthlyBudget > 0 ? 'budget' : 'pemasukan'} terpakai, '
+              '${ins.daysLeft} hari lagi sampai akhir bulan',
+              style: T.label(13, color: soft),
+            ),
+          ],
+        ]),
       ),
-      if (cap == 0 && !ins.hasAccounts) ...[
-        const SizedBox(height: 6),
-        Text('Catat pemasukan atau tambah rekening supaya sisa uang terhitung.',
-            style: T.body(14, color: C.muted)),
-      ],
-      if (cap > 0) ...[
-        const SizedBox(height: 14),
-        ProgressLine(used, color: used > 1 ? C.coral : C.accent),
-        const SizedBox(height: 8),
-        Text(
-          '${pct(used)} ${ins.s.monthlyBudget > 0 ? 'budget' : 'pemasukan'} terpakai, '
-          '${ins.daysLeft} hari lagi sampai akhir bulan',
-          style: T.label(13),
-        ),
-      ],
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
       Row(children: [
         side('Masuk bulan ini', ins.monthIncome, C.mint, TxType.income),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         side('Keluar bulan ini', ins.monthExpense, C.coral, TxType.expense),
       ]),
     ]);

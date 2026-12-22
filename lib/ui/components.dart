@@ -84,14 +84,15 @@ class ProgressLine extends StatelessWidget {
   final double value;
   final Color? _color;
   Color get color => _color ?? C.accent;
-  const ProgressLine(this.value, {super.key, this._color});
+  final Color? track;
+  const ProgressLine(this.value, {super.key, this._color, this.track});
   @override
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(3),
         child: LinearProgressIndicator(
           value: value.clamp(0.0, 1.0),
           minHeight: 6,
-          backgroundColor: C.surface2,
+          backgroundColor: track ?? C.surface2,
           color: color,
         ),
       );
