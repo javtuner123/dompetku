@@ -2,7 +2,6 @@ package com.dompetku.dompetku
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -10,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
@@ -194,22 +194,21 @@ class QuickInputActivity : Activity() {
         }, 80)
     }
 
-    /** Pengenal suara bawaan Android (Google), bahasa Indonesia. */
+    /** Buka layar "Bicara sekarang" (VoiceActivity). */
     private fun startVoice() {
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-            // Utamakan paket bahasa di HP, supaya suara tidak dikirim ke internet.
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(i, REQ_VOICE)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Input suara tidak tersedia di HP ini. Silakan ketik.", Toast.LENGTH_LONG).show()
-            showKeyboard()
-        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, VoiceActivity::class.java), REQ_VOICE)
+    }
+
+    /**
+     * Pop-up ditutup saat ditinggalkan (layar suara tembus pandang, jadi pop-up
+     * di belakangnya tidak dianggap ditinggalkan). Tidak memakai android:noHistory, karena
+     * dengan itu Android tidak mengirim hasil suara ke onActivityResult.
+     */
+    override fun onStop() {
+        super.onStop()
+        val screenOn = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        if (screenOn && !isChangingConfigurations) finish()
     }
 
     @Deprecated("Deprecated in Java")

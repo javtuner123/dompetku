@@ -56,24 +56,12 @@ class MainActivity : FlutterFragmentActivity() {
         return "ok"
     }
 
-    /** Pengenal suara bawaan Android; hasil teks (null bila batal). */
+    /** Buka layar "Bicara sekarang"; hasil teks (null bila batal). */
     private fun listen(result: MethodChannel.Result) {
         voiceResult?.success(null)
         voiceResult = result
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-            // Utamakan paket bahasa di HP, supaya suara tidak dikirim ke internet.
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Contoh: kopi 25 ribu dan dapat bonus 500 ribu")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(i, REQ_VOICE)
-        } catch (_: ActivityNotFoundException) {
-            voiceResult = null
-            result.error("unavailable", "Input suara tidak tersedia", null)
-        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, VoiceActivity::class.java), REQ_VOICE)
     }
 
     /** Pengaturan input suara HP, tempat mengunduh bahasa offline. */

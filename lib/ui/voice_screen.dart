@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import '../data/settings_store.dart';
 import '../services/voice_service.dart';
 import 'components.dart';
 import 'voice_sheets.dart';
@@ -15,6 +16,18 @@ class VoiceScreen extends StatefulWidget {
 class _VoiceScreenState extends State<VoiceScreen> {
   String? result;
   bool failed = false;
+  bool online = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOnline();
+  }
+
+  Future<void> _loadOnline() async {
+    final v = await SettingsStore.voiceOnline();
+    if (mounted) setState(() => online = v);
+  }
 
   void _say(String text) {
     if (!mounted) return;
@@ -30,6 +43,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<void> _try() async {
     try {
       final t = await VoiceService.listen();
+      await _loadOnline(); // bisa berubah dari layar bicara
       if (t == null || !mounted) return;
       setState(() {
         result = t;
@@ -54,13 +68,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
             const BackHeader('Suara tanpa internet'),
             const SizedBox(height: 8),
             Text(
-              'Dompetku meminta mesin suara di HP-mu bekerja tanpa internet. '
-              'Bahasa Indonesia perlu diunduh sekali di pengaturan HP.',
+              'Dompetku mendahulukan mesin suara di dalam HP-mu. Bahasa '
+              'Indonesia perlu diunduh sekali.',
               style: body,
             ),
             const SectionTitle('Unduh bahasa Indonesia'),
             Text(
-              'Di halaman yang terbuka, ketuk ikon roda gigi di samping mesin '
+              'Ketuk "Coba bicara" di bawah. Kalau HP-mu mendukung, tombol unduh '
+              'muncul di sana. Kalau tidak, buka pengaturan suara HP, ketuk ikon roda gigi di samping mesin '
               'suara, pilih pengenalan suara offline, lalu unduh Indonesia. '
               'Nama menunya bisa sedikit berbeda di tiap HP.',
               style: body,
@@ -69,8 +84,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
             PrimaryButton('Buka pengaturan suara HP', _openSettings),
             const SectionTitle('Pastikan sudah offline'),
             Text(
-              'Nyalakan mode pesawat, lalu coba bicara. Kalau kalimatmu muncul '
-              'di bawah, suaramu diolah di HP.',
+              'Matikan pilihan internet di bawah, lalu coba bicara dalam mode '
+              'pesawat. Kalau kalimatmu muncul, suaramu diolah di HP.',
               style: body,
             ),
             const SizedBox(height: 12),
@@ -87,11 +102,30 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 style: T.body(16),
               ),
             ],
-            const SectionTitle('Yang perlu diketahui'),
+            const SizedBox(height: 22),
+            Bento(
+              padding: const EdgeInsets.all(6),
+              child: SwitchListTile(
+                value: online,
+                activeThumbColor: C.on,
+                activeTrackColor: C.accent,
+                title: Text('Boleh pakai internet',
+                    style: T.body(15, weight: FontWeight.w600)),
+                subtitle: Text(
+                  'Dipakai hanya kalau suara offline belum siap. Suaramu bisa '
+                  'dikirim ke mesin suara HP, biasanya Google.',
+                  style: T.label(12.5),
+                ),
+                onChanged: (v) async {
+                  setState(() => online = v);
+                  await SettingsStore.setVoiceOnline(v);
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
             Text(
-              'Kalau bahasanya belum diunduh dan HP sedang online, mesin suara '
-              'bisa memakai internet. Setelah jadi teks, kalimatmu dibaca '
-              'sepenuhnya oleh Dompetku di HP ini, tanpa AI.',
+              'Setelah jadi teks, kalimatmu dibaca sepenuhnya oleh Dompetku di '
+              'HP ini, tanpa AI.',
               style: body,
             ),
             Align(

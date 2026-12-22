@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
-/// Input suara memakai pengenal suara bawaan Android (Google), bahasa
-/// Indonesia, dengan permintaan bekerja tanpa internet (paket bahasa di HP).
+/// Input suara bahasa Indonesia lewat layar "Bicara sekarang" (VoiceActivity.kt).
+/// Mendahulukan mesin suara di dalam HP; internet hanya bila user setuju.
 class VoiceService {
   static const _native = MethodChannel('dompetku/native');
 

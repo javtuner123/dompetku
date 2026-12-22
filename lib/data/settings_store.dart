@@ -308,6 +308,17 @@ class SettingsStore {
       (await _prefs()).setBool('app_lock', v);
 
   /// Sembunyikan dari layar recent apps & blok screenshot (default: aktif).
+  /// Boleh memakai mesin suara yang butuh internet bila suara offline belum
+  /// siap. Ditulis juga oleh VoiceActivity.kt.
+  static Future<bool> voiceOnline() async {
+    final p = await _prefs();
+    await p.reload();
+    return p.getBool('voice_online') ?? false;
+  }
+
+  static Future<void> setVoiceOnline(bool v) async =>
+      (await _prefs()).setBool('voice_online', v);
+
   static Future<bool> secureScreen() async =>
       (await _prefs()).getBool('secure_screen') ?? true;
   static Future<void> setSecureScreen(bool v) async =>
