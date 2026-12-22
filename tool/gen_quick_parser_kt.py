@@ -71,6 +71,31 @@ object QuickParser {{
         fun categoryFor(income: Boolean) = if (income) incomeCategory else expenseCategory
     }}
 
+    /** Koreksi kategori dari user (lihat LearnedWords di Dart). */
+    data class Learned(
+        val words: List<String>,
+        val category: String,
+        val income: Boolean,
+        val fixType: Boolean,
+        val strong: Boolean,
+    )
+
+    var learned: List<Learned> = emptyList()
+
+    private fun findLearned(lower: String, known: Boolean): Learned? {{
+        if (learned.isEmpty()) return null
+        val said = Regex("[a-z]+").findAll(lower).map {{ it.value }}.toSet()
+        var best: Learned? = null
+        var bestHits = 0
+        for (e in learned) {{
+            val hits = e.words.count {{ it in said || it + "nya" in said }}
+            val ok = if (e.strong) hits == e.words.size
+                else !known && hits > 0 && hits * 2 >= e.words.size
+            if (ok && hits >= bestHits) {{ best = e; bestHits = hits }}
+        }}
+        return best
+    }}
+
     val expenseKeywords: Map<String, List<String>> = linkedMapOf(
 {kt_map(exp)}
     )
@@ -225,6 +250,11 @@ object QuickParser {{
         else if (lower.startsWith("-")) {{ income = false; detected = true }}
         var inc = match(lower, incomeKeywords)
         var exp = match(lower, expenseKeywords)
+        val own = findLearned(lower, inc != null || exp != null)
+        if (own != null) {{
+            val hit = own.category to (exp?.second ?: inc?.second ?: 0)
+            if (own.income) inc = hit else exp = hit
+        }}
         if (inc == null && exp == null) {{
             exp = loose(lower, expenseKeywords)
             if (exp == null) inc = loose(lower, incomeKeywords)
@@ -242,6 +272,7 @@ object QuickParser {{
             }} else if (exp != null) {{
                 t = false
             }}
+            if (own != null && own.fixType) t = own.income
             if (t != null) {{ income = t; detected = true }}
         }}
         val verbCat = ev?.let {{ expenseVerbs[it.first] }} ?: ""

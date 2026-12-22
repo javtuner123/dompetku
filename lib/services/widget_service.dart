@@ -1,4 +1,5 @@
 import 'holiday_service.dart';
+import 'learned_words.dart';
 import 'bank_auto_service.dart';
 import 'obligation_service.dart';
 import 'update_service.dart';
@@ -87,9 +88,11 @@ class WidgetService {
       for (final a in accounts) {'id': a.id, 'name': a.name},
     ]);
 
+    await LearnedWords.load();
     final data = <String, String>{
       'balance_line': balanceLine,
       'accounts_json': accJson,
+      'learned_json': LearnedWords.encode(),
       'default_account': accounts.any((a) => a.id == defAcc)
           ? defAcc!
           : (accounts.isEmpty ? '' : accounts.first.id),
@@ -167,6 +170,7 @@ class WidgetService {
       'data_date',
       'balance_line',
       'accounts_json',
+      'learned_json',
       'default_account',
     ]) {
       await HomeWidget.saveWidgetData<String>(k, null);
@@ -230,6 +234,9 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
           accountId: accountId,
         ),
       );
+      if (uri.queryParameters['fix'] == '1') {
+        await LearnedWords.learn(note, type, cat);
+      }
       await prefs.setString('w_last_tx', id);
       await prefs.setInt('w_last_tx_at', now.millisecondsSinceEpoch);
       final c = categoryOf(cat);

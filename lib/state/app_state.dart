@@ -22,6 +22,7 @@ import '../data/models.dart';
 import '../data/settings_store.dart';
 import '../data/sync_service.dart';
 import '../services/insights.dart';
+import '../services/learned_words.dart';
 import '../services/lock_service.dart';
 import '../services/notification_service.dart';
 import '../services/widget_service.dart';
@@ -314,6 +315,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final rl = (await SharedPreferences.getInstance()).getInt('recent_limit');
     if (rl != null && recentLimits.contains(rl)) recentLimit = rl;
     accounts = await LocalDb.instance.accounts();
+    await LearnedWords.load();
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
     settings = await SettingsStore.load();
@@ -418,6 +420,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> signOut() async {
     await SyncService.signOut();
+    await LearnedWords.clear();
     await WidgetService.clear();
     await NotificationService.cancelAll();
     txns = [];
@@ -481,6 +484,32 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       ),
     );
     await _afterChange();
+  }
+
+  // ---------- Kata yang diingat ----------
+
+  List<LearnedWord> get learned => LearnedWords.items;
+
+  /// Ingat koreksi kategori; null bila tidak ada yang perlu diingat.
+  Future<LearnedWord?> learnWord(String note, TxType type, String category) async {
+    final w = await LearnedWords.learn(note, type, category);
+    _learnedChanged();
+    return w;
+  }
+
+  Future<void> forgetWord(String key) async {
+    await LearnedWords.forget(key);
+    _learnedChanged();
+  }
+
+  Future<void> forgetAllWords() async {
+    await LearnedWords.clear();
+    _learnedChanged();
+  }
+
+  void _learnedChanged() {
+    notifyListeners();
+    WidgetService.refresh();
   }
 
   Future<void> remove(Txn t) async {

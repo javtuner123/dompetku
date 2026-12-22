@@ -1,5 +1,6 @@
 import '../data/models.dart';
 import 'date_words.dart';
+import 'learned_words.dart';
 
 /// Hasil membaca kalimat bebas, mis. "Isi bensin 500 rb".
 class QuickParse {
@@ -526,7 +527,7 @@ class QuickParser {
       final rest = m[3]!;
       final next = RegExp(r'[a-z]+').firstMatch(rest)?.group(0) ?? '';
       final name = known ||
-          who.every((w) => w.length > 2 && !notNames.contains(w) && !_isKeyword(w));
+          who.every((w) => w.length > 2 && !notNames.contains(w) && !isKeyword(w));
       if (name && !_toOther.hasMatch(rest) && !people.contains(next)) {
         if (m[2] != 'bayar') return true;
         if (known && _match(rest, expenseKeywords) == null) return true;
@@ -537,7 +538,12 @@ class QuickParser {
     return !thing && _comesIn.hasMatch(lower);
   }
 
-  static bool _isKeyword(String w) =>
+  /// Ada kata kamus di [text]?
+  static bool hasKeyword(String text) =>
+      _match(text, expenseKeywords) != null ||
+      _match(text, incomeKeywords) != null;
+
+  static bool isKeyword(String w) =>
       expenseKeywords.values.any((l) => l.contains(w)) ||
       incomeKeywords.values.any((l) => l.contains(w));
 
@@ -688,6 +694,16 @@ class QuickParser {
     }
     var inc = _match(lower, incomeKeywords);
     var exp = _match(lower, expenseKeywords);
+    // Koreksi user sebelumnya lebih dipercaya daripada tebakan.
+    final own = LearnedWords.find(lower, known: inc != null || exp != null);
+    if (own != null) {
+      final hit = (key: own.category, pos: exp?.pos ?? inc?.pos ?? 0);
+      if (own.type == TxType.expense) {
+        exp = hit;
+      } else {
+        inc = hit;
+      }
+    }
     if (inc == null && exp == null) {
       exp = _loose(lower, expenseKeywords);
       if (exp == null) inc = _loose(lower, incomeKeywords);
@@ -711,6 +727,7 @@ class QuickParser {
       } else if (exp != null) {
         t = TxType.expense;
       }
+      if (own != null && own.fixType) t = own.type;
       if (t != null) {
         type = t;
         typeDetected = true;

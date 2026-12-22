@@ -1,6 +1,7 @@
 import 'update_card.dart';
 import 'debts_ui.dart';
 import 'friends_ui.dart';
+import 'learned_screen.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'salary_settings.dart';
@@ -177,12 +178,20 @@ class SettingsScreen extends StatelessWidget {
               ]),
             ),
 
-            const SectionTitle('Catat dengan suara'),
+            const SectionTitle('Suara dan tebakan kategori'),
             Bento(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: _row(Icons.mic_rounded, 'Suara tanpa internet', '',
-                  () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const VoiceScreen()))),
+              child: Column(children: [
+                _row(Icons.mic_rounded, 'Suara tanpa internet', '',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const VoiceScreen()))),
+                _row(
+                    Icons.bookmark_rounded,
+                    'Kata yang diingat',
+                    st.learned.isEmpty ? '' : '${st.learned.length}',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const LearnedScreen()))),
+              ]),
             ),
 
             const SectionTitle('Aplikasi'),

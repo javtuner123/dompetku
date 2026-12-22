@@ -97,6 +97,18 @@ class QuickInputActivity : Activity() {
         } catch (_: Exception) {
             emptyList()
         }
+        QuickParser.learned = try {
+            val arr = JSONArray(data.getString("learned_json", "[]") ?: "[]")
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                QuickParser.Learned(
+                    o.getString("k").split(" "), o.getString("c"),
+                    o.optBoolean("i"), o.optBoolean("t"), o.optBoolean("s"),
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
         defaultAcc = data.getString("default_account", "")?.takeIf { id -> accounts.any { it.id == id } }
         accountId = defaultAcc
 
@@ -425,7 +437,9 @@ class QuickInputActivity : Activity() {
         val uri = Uri.parse(
             "dompetku://save?type=$type&amount=$value&cat=${cat.key}" +
                 "&note=${Uri.encode(note)}&n=${System.currentTimeMillis()}" +
-                (accountId?.let { "&acc=${Uri.encode(it)}" } ?: "")
+                (accountId?.let { "&acc=${Uri.encode(it)}" } ?: "") +
+                // kategori/jenis dipilih sendiri: ingat untuk berikutnya
+                (if (catManual || typeManual) "&fix=1" else "")
         )
         HomeWidgetBackgroundIntent.getBroadcast(this, uri).send()
         SyncWorker.schedule(this)

@@ -19,6 +19,31 @@ object QuickParser {
         fun categoryFor(income: Boolean) = if (income) incomeCategory else expenseCategory
     }
 
+    /** Koreksi kategori dari user (lihat LearnedWords di Dart). */
+    data class Learned(
+        val words: List<String>,
+        val category: String,
+        val income: Boolean,
+        val fixType: Boolean,
+        val strong: Boolean,
+    )
+
+    var learned: List<Learned> = emptyList()
+
+    private fun findLearned(lower: String, known: Boolean): Learned? {
+        if (learned.isEmpty()) return null
+        val said = Regex("[a-z]+").findAll(lower).map { it.value }.toSet()
+        var best: Learned? = null
+        var bestHits = 0
+        for (e in learned) {
+            val hits = e.words.count { it in said || it + "nya" in said }
+            val ok = if (e.strong) hits == e.words.size
+                else !known && hits > 0 && hits * 2 >= e.words.size
+            if (ok && hits >= bestHits) { best = e; bestHits = hits }
+        }
+        return best
+    }
+
     val expenseKeywords: Map<String, List<String>> = linkedMapOf(
         "transport" to listOf("isi bensin", "bensin", "pertalite", "pertamax", "solar", "bbm", "spbu", "parkir", "tol", "e-toll", "etoll", "ojol", "ojek", "gojek", "goride", "gocar", "grab", "grabbike", "grabcar", "maxim", "indriver", "taksi", "taxi", "bus", "busway", "transjakarta", "krl", "mrt", "lrt", "kereta", "commuter", "angkot", "pesawat", "tiket pesawat", "travel", "bengkel", "servis motor", "service motor", "servis mobil", "ganti oli", "oli", "cuci motor", "cuci mobil", "ban", "transport", "kendaraan", "mobil", "motor", "sepeda motor", "sepeda", "servis", "service", "servis kendaraan", "service kendaraan", "tune up", "turun mesin", "sparepart", "spare part", "onderdil", "aki", "kampas rem", "rem", "tambal ban", "ganti ban", "velg", "helm", "spion", "stnk", "pajak motor", "pajak mobil", "pajak kendaraan", "perpanjang sim", "bikin sim", "tilang", "derek", "cuci kendaraan", "steam motor", "salon mobil", "bahan bakar", "cas mobil", "spklu", "e-money", "emoney", "kartu tol", "flazz", "brizzi", "tapcash", "blue bird", "bluebird", "gosend", "ongkos", "damri", "kapal", "feri", "ferry", "bajaj", "becak", "tiket kereta", "tiket bus", "tiket kapal", "whoosh", "bagasi", "rental mobil", "sewa mobil", "sewa motor", "spooring", "balancing", "tambal", "jas hujan", "parkiran"),
         "makan" to listOf("makan", "sarapan", "makan siang", "makan malam", "nasi", "ayam", "bakso", "mie", "mi ayam", "soto", "warteg", "padang", "gofood", "grabfood", "shopeefood", "resto", "restoran", "lunch", "dinner", "breakfast", "sate", "pecel", "martabak", "pizza", "burger", "mcd", "kfc", "katering", "catering", "lauk", "sayur", "beras", "telur", "buah", "seafood", "geprek", "nasgor", "nasi goreng", "rendang", "warung", "nasi padang", "nasi uduk", "nasi kuning", "bubur", "lontong", "ketoprak", "gado gado", "gado-gado", "siomay", "batagor", "dimsum", "mie ayam", "indomie", "bakmi", "kwetiau", "bihun", "pempek", "rawon", "gudeg", "sop", "sup", "ikan", "daging", "tahu", "tempe", "cabai", "cabe", "bawang", "minyak goreng", "telor", "bumbu", "sambal", "lele", "bebek", "kebab", "ramen", "sushi", "steak", "bekal", "buka puasa", "bukber", "sahur", "takjil", "angkringan", "food court", "foodcourt", "kantin", "hokben", "richeese", "solaria", "sembako", "pasar", "dapur", "mcdonald", "dominos", "makanan"),
@@ -227,6 +252,11 @@ object QuickParser {
         else if (lower.startsWith("-")) { income = false; detected = true }
         var inc = match(lower, incomeKeywords)
         var exp = match(lower, expenseKeywords)
+        val own = findLearned(lower, inc != null || exp != null)
+        if (own != null) {
+            val hit = own.category to (exp?.second ?: inc?.second ?: 0)
+            if (own.income) inc = hit else exp = hit
+        }
         if (inc == null && exp == null) {
             exp = loose(lower, expenseKeywords)
             if (exp == null) inc = loose(lower, incomeKeywords)
@@ -244,6 +274,7 @@ object QuickParser {
             } else if (exp != null) {
                 t = false
             }
+            if (own != null && own.fixType) t = own.income
             if (t != null) { income = t; detected = true }
         }
         val verbCat = ev?.let { expenseVerbs[it.first] } ?: ""

@@ -402,7 +402,7 @@ class SettingsStore {
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
       'last_reconcile', 'last_pull_acc', 'server_outdated', 'default_account',
-      'w_last_tx', 'w_last_tx_at',
+      'w_last_tx', 'w_last_tx_at', 'learned_words',
     ]) {
       await p.remove(k);
     }

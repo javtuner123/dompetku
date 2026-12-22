@@ -8,6 +8,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
 import '../services/voice_service.dart';
+import '../services/learned_words.dart';
 import '../services/quick_parser.dart';
 import '../services/friends_service.dart' show SharedGoal;
 import '../services/voice_reader.dart';
@@ -617,6 +618,17 @@ class _AddSheetState extends State<AddSheet> {
     ),
   );
 
+  /// Kategori atau jenis yang dibetulkan user diingat untuk berikutnya.
+  Future<LearnedWord?> _learn(AppState st) async {
+    final old = widget.editing;
+    final changed = old == null
+        ? _catManual || _typeManual
+        : old.category != category || old.type != type;
+    final text = note.text.trim();
+    if (!changed || text.isEmpty) return null;
+    return st.learnWord(text, type, category);
+  }
+
   Future<void> _save() async {
     if (_multi.isNotEmpty) return _saveMulti();
     if (_special != null) return _confirm(_special!);
@@ -653,14 +665,25 @@ class _AddSheetState extends State<AddSheet> {
         accountId: accountId,
       );
     }
+    final learned = await _learn(st);
     if (mounted) {
       final m = ScaffoldMessenger.of(context);
       Navigator.pop(context);
+      final done = isEdit ? 'Perubahan disimpan' : '${rp(amount)} tersimpan';
       m.showSnackBar(
         SnackBar(
           content: Text(
-            isEdit ? 'Perubahan disimpan' : '${rp(amount)} tersimpan',
+            learned == null
+                ? done
+                : '$done. "${learned.key}" diingat sebagai ${categoryOf(learned.category).name}.',
           ),
+          action: learned == null
+              ? null
+              : SnackBarAction(
+                  label: 'Jangan ingat',
+                  textColor: C.accent,
+                  onPressed: () => st.forgetWord(learned.key),
+                ),
         ),
       );
     }
