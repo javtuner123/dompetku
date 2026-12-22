@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/env.dart';
+import '../core/theme.dart';
 import '../data/db.dart';
 import '../services/holiday_service.dart';
 import '../data/bank_presets.dart';
@@ -71,6 +72,17 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       // offline: pakai cache
     }
   }
+  AppMode themeMode = AppMode.dark;
+  AppAccent themeAccent = AppAccent.sage;
+
+  Future<void> setTheme({AppMode? mode, AppAccent? accent}) async {
+    themeMode = mode ?? themeMode;
+    themeAccent = accent ?? themeAccent;
+    notifyListeners(); // DompetkuApp yang menerapkan warnanya
+    await SettingsStore.setTheme(themeMode.name, themeAccent.name);
+    await WidgetService.saveTheme(themeMode, themeAccent);
+  }
+
   static const recentLimits = [5, 10, 15, 0];
 
   Future<void> setRecentLimit(int n) async {
@@ -141,6 +153,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     lastSyncAt = await SettingsStore.lastSyncAt();
     appLock = await SettingsStore.appLock();
     secureScreen = await SettingsStore.secureScreen();
+    final (mode, accent) = await SettingsStore.theme();
+    themeMode = AppMode.of(mode);
+    themeAccent = AppAccent.of(accent);
     _locked = appLock; // selalu terkunci saat app baru dibuka
     if (!_observing) {
       WidgetsBinding.instance.addObserver(this);

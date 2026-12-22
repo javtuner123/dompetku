@@ -45,7 +45,7 @@ class SalarySettingsCard extends StatelessWidget {
         children: [
           SwitchListTile(
             value: s.salaryAuto,
-            activeThumbColor: Colors.black,
+            activeThumbColor: C.on,
             activeTrackColor: C.accent,
             title: Text(
               'Catat gaji otomatis',
@@ -92,7 +92,7 @@ class SalarySettingsCard extends StatelessWidget {
             if (rule != PaydayRule.exact)
               SwitchListTile(
                 value: s.salaryCuti,
-                activeThumbColor: Colors.black,
+                activeThumbColor: C.on,
                 activeTrackColor: C.accent,
                 title: Text('Kantor ikut cuti bersama',
                     style: T.body(15, weight: FontWeight.w600)),
@@ -147,7 +147,7 @@ class SalarySettingsCard extends StatelessWidget {
               ),
               Text(value, style: T.label(13)),
               const SizedBox(width: 6),
-              const Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
+              Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
             ],
           ),
         ),
@@ -207,13 +207,13 @@ Widget _option(
             style: T.body(
               15,
               weight: FontWeight.w600,
-              color: sel ? Colors.black : C.text,
+              color: sel ? C.on : C.text,
             ),
           ),
           if (sub != null)
             Text(
               sub,
-              style: T.body(12.5, color: sel ? Colors.black87 : C.muted),
+              style: T.body(12.5, color: sel ? C.on : C.muted),
             ),
         ],
       ),
@@ -287,7 +287,7 @@ Future<int?> _pickDay(BuildContext context, int current) => _sheet<int>(
                 style: T.body(
                   15,
                   weight: FontWeight.w600,
-                  color: d == current ? Colors.black : C.text,
+                  color: d == current ? C.on : C.text,
                 ),
               ),
             ),
@@ -333,7 +333,7 @@ Future<int?> _amountDialog(BuildContext context, int initial) {
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: C.accent,
-            foregroundColor: Colors.black,
+            foregroundColor: C.on,
           ),
           onPressed: () => Navigator.pop(d, value()),
           child: const Text('Simpan'),

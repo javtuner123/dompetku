@@ -151,7 +151,7 @@ class ObligationsScreen extends StatelessWidget {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: C.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: C.on,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -162,7 +162,7 @@ class ObligationsScreen extends StatelessWidget {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(
                   'Tambah cicilan / kewajiban',
-                  style: T.display(16, color: Colors.black),
+                  style: T.display(16, color: C.on),
                 ),
               ),
             ),
@@ -290,7 +290,7 @@ class _ObligationTile extends StatelessWidget {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: s.state == DueState.overdue ? C.coral : C.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: C.on,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -299,7 +299,7 @@ class _ObligationTile extends StatelessWidget {
                 icon: const Icon(Icons.check_rounded, size: 20),
                 label: Text(
                   'Tandai sudah dibayar',
-                  style: T.label(14, color: Colors.black),
+                  style: T.label(14, color: C.on),
                 ),
               ),
             ),
@@ -351,16 +351,6 @@ class _PaySheetState extends State<_PaySheet> {
       initialDate: at,
       firstDate: DateTime(now.year - 1),
       lastDate: now,
-      builder: (c, child) => Theme(
-        data: Theme.of(c).copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: C.accent,
-            onPrimary: Colors.black,
-            surface: C.surface,
-          ),
-        ),
-        child: child!,
-      ),
     );
     if (d != null) setState(() => at = DateTime(d.year, d.month, d.day, 12));
   }
@@ -569,7 +559,7 @@ class _EditorSheetState extends State<_EditorSheet> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: C.coral,
-              foregroundColor: Colors.black,
+              foregroundColor: C.on,
             ),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
@@ -723,7 +713,7 @@ class _EditorSheetState extends State<_EditorSheet> {
           contentPadding: EdgeInsets.zero,
           value: autoPay,
           onChanged: (v) => setState(() => autoPay = v),
-          activeThumbColor: Colors.black,
+          activeThumbColor: C.on,
             activeTrackColor: C.accent,
           title: Text('Autodebet', style: T.body(15, weight: FontWeight.w600)),
           subtitle: Text(
@@ -736,7 +726,7 @@ class _EditorSheetState extends State<_EditorSheet> {
             contentPadding: EdgeInsets.zero,
             value: remind,
             onChanged: (v) => setState(() => remind = v),
-            activeThumbColor: Colors.black,
+            activeThumbColor: C.on,
             activeTrackColor: C.accent,
             title: Text('Ingatkan', style: T.body(15, weight: FontWeight.w600)),
             subtitle: Text(
@@ -785,7 +775,7 @@ class _Sheet extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
     child: Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: C.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -821,7 +811,7 @@ class _Sheet extends StatelessWidget {
                   if (onDelete != null)
                     IconButton(
                       onPressed: onDelete,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.delete_outline_rounded,
                         color: C.coral,
                       ),
@@ -847,7 +837,7 @@ class _Choice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = T.label(13, color: selected ? Colors.black : C.text);
+    final style = T.label(13, color: selected ? C.on : C.text);
     return GestureDetector(
       onTap: onTap,
       child: Container(

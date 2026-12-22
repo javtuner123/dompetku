@@ -130,7 +130,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: C.surface,
-        icon: const IconTile(Icons.person_add_rounded, color: C.lavender, size: 52),
+        icon: IconTile(Icons.person_add_rounded, color: C.lavender, size: 52),
         title: Text(who.name, style: T.display(22), textAlign: TextAlign.center),
         content: Text(
           'Kirim permintaan pertemanan ke ${who.name}? Pastikan ini memang '
@@ -142,7 +142,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: C.accent, foregroundColor: Colors.black),
+                backgroundColor: C.accent, foregroundColor: C.on),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Tambah teman'),
           ),
@@ -258,7 +258,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const IconTile(Icons.group_rounded, color: C.lavender),
+        IconTile(Icons.group_rounded, color: C.lavender),
         const SizedBox(height: 12),
         Text('Menabung bareng teman', style: T.display(19)),
         const SizedBox(height: 6),
@@ -293,14 +293,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 Clipboard.setData(ClipboardData(text: code!));
                 _toast('Kode disalin. Kirim ke temanmu.');
               },
-              icon: const Icon(Icons.copy_rounded, color: C.text),
+              icon: Icon(Icons.copy_rounded, color: C.text),
             ),
           ],
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: shareStats,
-          activeThumbColor: Colors.black,
+          activeThumbColor: C.on,
             activeTrackColor: C.accent,
           onChanged: (v) => _run(() async {
             await FriendsService.setShareStats(v);
@@ -336,7 +336,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: C.accent,
-            foregroundColor: Colors.black,
+            foregroundColor: C.on,
           ),
           onPressed: _add,
           child: const Text('Tambah'),
@@ -351,7 +351,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
       child: Row(
         children: [
-          const IconTile(Icons.person_add_rounded, color: C.peach, size: 40),
+          IconTile(Icons.person_add_rounded, color: C.peach, size: 40),
           const SizedBox(width: 12),
           Expanded(child: Text(f.name, style: T.body(15, weight: FontWeight.w600))),
           TextButton(
@@ -364,7 +364,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: C.accent,
-              foregroundColor: Colors.black,
+              foregroundColor: C.on,
             ),
             onPressed: () => _run(() async {
               await FriendsService.respond(f.link, true);
@@ -388,7 +388,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           children: [
             Row(
               children: [
-                const IconTile(Icons.person_rounded, color: C.sky, size: 40),
+                IconTile(Icons.person_rounded, color: C.sky, size: 40),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(f.name, style: T.display(17)),
@@ -398,7 +398,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       icon: Icons.local_fire_department_rounded, fg: C.peach),
                 PopupMenuButton<String>(
                   color: C.surface,
-                  icon: const Icon(Icons.more_vert_rounded, color: C.muted),
+                  icon: Icon(Icons.more_vert_rounded, color: C.muted),
                   onSelected: (_) => _confirmRemove(f),
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'remove', child: Text('Hapus teman')),
@@ -464,7 +464,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.coral, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: C.coral, foregroundColor: C.on),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
           ),
@@ -499,7 +499,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               Expanded(child: Text(g.name, style: T.display(18))),
               PopupMenuButton<VoidCallback>(
                 tooltip: 'Pilihan lain',
-                icon: const Icon(Icons.more_horiz_rounded, color: C.muted),
+                icon: Icon(Icons.more_horiz_rounded, color: C.muted),
                 onSelected: (f) => f(),
                 itemBuilder: (_) => [
                   if ((g.myself?.total ?? 0) > 0)
@@ -836,7 +836,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               FilterChip(
                 label: Text(f.name,
                     style: T.body(13.5,
-                        color: picked.contains(f.user) ? Colors.black : C.text)),
+                        color: picked.contains(f.user) ? C.on : C.text)),
                 selected: picked.contains(f.user),
                 onSelected: (v) => set(() => v ? picked.add(f.user) : picked.remove(f.user)),
               ),
@@ -981,7 +981,7 @@ class _BankForm extends StatelessWidget {
                       showCheckmark: false,
                       label: Text(n,
                           style: T.body(13.5,
-                              color: draft.holder == id ? Colors.black : C.text)),
+                              color: draft.holder == id ? C.on : C.text)),
                       selected: draft.holder == id,
                       onSelected: (_) {
                         draft.holder = id;
@@ -992,7 +992,7 @@ class _BankForm extends StatelessWidget {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: !draft.open,
-                  activeThumbColor: Colors.black,
+                  activeThumbColor: C.on,
                   activeTrackColor: C.accent,
                   onChanged: (v) {
                     draft.open = !v;
@@ -1009,8 +1009,9 @@ class _BankForm extends StatelessWidget {
 class _Note extends StatelessWidget {
   final IconData icon;
   final String text;
-  final Color color;
-  const _Note(this.icon, this.text, {this.color = C.muted});
+  final Color? _color;
+  Color get color => _color ?? C.muted;
+  const _Note(this.icon, this.text, {this._color});
   @override
   Widget build(BuildContext context) => Bento(
     padding: const EdgeInsets.all(16),

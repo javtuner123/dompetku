@@ -11,38 +11,39 @@ enum TxType { expense, income }
 class Category {
   final String key;
   final String name;
-  final Color color;
+  final Hue hue;
   final TxType type;
-  const Category(this.key, this.name, this.color, this.type);
+  const Category(this.key, this.name, this.hue, this.type);
 
   IconData get icon => AppIcons.of(key);
+  Color get color => hue.color;
 }
 
 const expenseCategories = [
-  Category('makan', 'Makan', C.peach, TxType.expense),
-  Category('kopi', 'Kopi & Jajan', Color(0xFFD9A47A), TxType.expense),
-  Category('transport', 'Transport', C.sky, TxType.expense),
-  Category('belanja', 'Belanja', C.pink, TxType.expense),
-  Category('tagihan', 'Tagihan', C.lavender, TxType.expense),
-  Category('hiburan', 'Hiburan', C.coral, TxType.expense),
-  Category('kesehatan', 'Kesehatan', C.mint, TxType.expense),
-  Category('pendidikan', 'Pendidikan', Color(0xFF9EE6FF), TxType.expense),
-  Category('keluarga', 'Keluarga', Color(0xFFFFE07A), TxType.expense),
-  Category('lainnya', 'Lainnya', C.muted, TxType.expense),
+  Category('makan', 'Makan', Hue.peach, TxType.expense),
+  Category('kopi', 'Kopi & Jajan', Hue.brown, TxType.expense),
+  Category('transport', 'Transport', Hue.sky, TxType.expense),
+  Category('belanja', 'Belanja', Hue.pink, TxType.expense),
+  Category('tagihan', 'Tagihan', Hue.lavender, TxType.expense),
+  Category('hiburan', 'Hiburan', Hue.coral, TxType.expense),
+  Category('kesehatan', 'Kesehatan', Hue.mint, TxType.expense),
+  Category('pendidikan', 'Pendidikan', Hue.cyan, TxType.expense),
+  Category('keluarga', 'Keluarga', Hue.yellow, TxType.expense),
+  Category('lainnya', 'Lainnya', Hue.muted, TxType.expense),
 ];
 
 const incomeCategories = [
-  Category('gaji', 'Gaji', C.accent, TxType.income),
-  Category('freelance', 'Freelance', C.mint, TxType.income),
-  Category('bonus', 'Bonus', C.peach, TxType.income),
-  Category('investasi', 'Hasil Investasi', C.sky, TxType.income),
-  Category('masuk_lain', 'Lainnya', C.lavender, TxType.income),
+  Category('gaji', 'Gaji', Hue.accent, TxType.income),
+  Category('freelance', 'Freelance', Hue.mint, TxType.income),
+  Category('bonus', 'Bonus', Hue.peach, TxType.income),
+  Category('investasi', 'Hasil Investasi', Hue.sky, TxType.income),
+  Category('masuk_lain', 'Lainnya', Hue.lavender, TxType.income),
 ];
 
 /// Dicatat oleh fitur Utang & piutang; tidak ditawarkan di form transaksi.
 const debtCategories = [
-  Category('bayar_utang', 'Bayar utang', C.coral, TxType.expense),
-  Category('piutang_kembali', 'Piutang kembali', C.mint, TxType.income),
+  Category('bayar_utang', 'Bayar utang', Hue.coral, TxType.expense),
+  Category('piutang_kembali', 'Piutang kembali', Hue.mint, TxType.income),
 ];
 
 bool isValidCategory(String key, TxType type) =>

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -37,14 +39,16 @@ class QuickInputActivity : Activity() {
     companion object {
         const val EXTRA_TYPE = "type"
         private const val REQ_VOICE = 4711
-        private const val LIME = 0xFFCBD89F.toInt()
-        private const val MINT = 0xFF93CDA9.toInt()
-        private const val BLACK = 0xFF121513.toInt()
-        private const val MUTED = 0xFFABB0A7.toInt()
-        private const val FAINT = 0xFF868C83.toInt()
-        private const val TEXT = 0xFFF0F0EA.toInt()
-        private const val CHIP = 0xFF272C28.toInt()
     }
+
+    private val wt by lazy { WidgetTheme.of(this) }
+    private val LIME get() = wt.accent
+    private val MINT get() = wt.mint
+    private val BLACK get() = wt.on
+    private val MUTED get() = wt.muted
+    private val FAINT get() = wt.faint
+    private val TEXT get() = wt.text
+    private val CHIP get() = wt.surface2
 
     private var tabIncome = false // tab yang dipilih user
     private var income = false // tipe efektif (bisa berubah karena kata kunci)
@@ -110,6 +114,7 @@ class QuickInputActivity : Activity() {
         findViewById<View>(R.id.q_accs_scroll).visibility =
             if (accounts.isEmpty()) View.GONE else View.VISIBLE
         sheetPadBottom = sheet.paddingBottom
+        applyTheme()
 
         findViewById<View>(R.id.scrim).setOnClickListener { finish() }
         findViewById<TextView>(R.id.q_expense).setOnClickListener { setTab(false) }
@@ -138,6 +143,33 @@ class QuickInputActivity : Activity() {
             return
         }
         showKeyboard()
+    }
+
+    /** Warna sesuai tema yang dipilih di aplikasi. */
+    @Suppress("DEPRECATION")
+    private fun applyTheme() {
+        fun tint(v: View, c: Int) { v.backgroundTintList = ColorStateList.valueOf(c) }
+        tint(sheet, wt.surface)
+        tint(findViewById(R.id.q_handle), FAINT)
+        tint(findViewById(R.id.q_tabs), CHIP)
+        tint(text, CHIP)
+        text.setTextColor(TEXT)
+        text.setHintTextColor(MUTED)
+        val mic = findViewById<ImageView>(R.id.q_mic)
+        tint(mic, CHIP)
+        mic.setColorFilter(TEXT)
+        val open = findViewById<TextView>(R.id.q_open_app)
+        tint(open, CHIP)
+        open.setTextColor(TEXT)
+        findViewById<TextView>(R.id.q_type_hint).setTextColor(MUTED)
+        findViewById<TextView>(R.id.q_note_preview).setTextColor(MUTED)
+        findViewById<TextView>(R.id.q_multi).setTextColor(TEXT)
+        error.setTextColor(wt.coral)
+        window.navigationBarColor = wt.surface
+        if (!wt.dark && Build.VERSION.SDK_INT >= 26) {
+            window.decorView.systemUiVisibility =
+                window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
     }
 
     private fun showKeyboard() {
@@ -245,7 +277,7 @@ class QuickInputActivity : Activity() {
     private fun dp(v: Int) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
-    private fun pill(color: Int, radius: Int = 99) = GradientDrawable().apply {
+    private fun pill(color: Int, radius: Int = 12) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
 
@@ -296,7 +328,7 @@ class QuickInputActivity : Activity() {
 
         val save = findViewById<TextView>(R.id.q_save)
         val ready = if (isMulti) multi.all { it.amount != null } else a != null
-        save.background = pill(if (ready) (if (isMulti) LIME else accent) else CHIP, 18)
+        save.background = pill(if (ready) (if (isMulti) LIME else accent) else CHIP, 14)
         save.setTextColor(if (ready) BLACK else FAINT)
         save.text = when {
             isMulti -> "Simpan ${multi.size} transaksi"

@@ -105,12 +105,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       const AnalyticsScreen(),
       const InsightScreen(),
     ];
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: C.surface,
-      ),
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: C.bg,
         body: SafeArea(
             bottom: false,
@@ -136,8 +131,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           },
           onAdd: () => showAddSheet(context),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -189,7 +183,7 @@ class _NavBar extends StatelessWidget {
                     tooltip: 'Catat transaksi',
                     style: IconButton.styleFrom(
                       backgroundColor: C.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: C.on,
                       fixedSize: const Size(54, 48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),

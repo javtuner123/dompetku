@@ -196,7 +196,7 @@ class GoalsScreen extends StatelessWidget {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: C.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: C.on,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -205,7 +205,7 @@ class GoalsScreen extends StatelessWidget {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(
                   'Tambah target',
-                  style: T.display(16, color: Colors.black),
+                  style: T.display(16, color: C.on),
                 ),
               ),
             ),
@@ -314,7 +314,7 @@ class _GoalSheetState extends State<_GoalSheet> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: C.coral,
-              foregroundColor: Colors.black,
+              foregroundColor: C.on,
             ),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
@@ -334,16 +334,6 @@ class _GoalSheetState extends State<_GoalSheet> {
       initialDate: deadline ?? DateTime(now.year + 1, now.month, now.day),
       firstDate: DateTime(now.year, now.month, now.day + 1),
       lastDate: DateTime(now.year + 50),
-      builder: (c, child) => Theme(
-        data: Theme.of(c).copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: C.accent,
-            onPrimary: Colors.black,
-            surface: C.surface,
-          ),
-        ),
-        child: child!,
-      ),
     );
     if (d != null) setState(() => deadline = d);
   }
@@ -363,12 +353,12 @@ class _GoalSheetState extends State<_GoalSheet> {
             child: ic == null
                 ? Text(
                     label,
-                    style: T.label(13, color: sel ? Colors.black : C.text),
+                    style: T.label(13, color: sel ? C.on : C.text),
                   )
                 : IconLabel(
                     ic,
                     label,
-                    style: T.label(13, color: sel ? Colors.black : C.text),
+                    style: T.label(13, color: sel ? C.on : C.text),
                   ),
           ),
         );
@@ -384,7 +374,7 @@ class _GoalSheetState extends State<_GoalSheet> {
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: C.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -418,7 +408,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                     if (widget.goal != null)
                       IconButton(
                         onPressed: _delete,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.delete_outline_rounded,
                           color: C.coral,
                         ),
@@ -446,7 +436,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                           child: Icon(
                             AppIcons.of(e),
                             size: 22,
-                            color: e == icon ? Colors.black : C.text,
+                            color: e == icon ? C.on : C.text,
                           ),
                         ),
                       );
@@ -545,7 +535,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                   child: FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: C.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: C.on,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
                       ),
@@ -553,7 +543,7 @@ class _GoalSheetState extends State<_GoalSheet> {
                     onPressed: _save,
                     child: Text(
                       'Simpan target',
-                      style: T.display(17, color: Colors.black),
+                      style: T.display(17, color: C.on),
                     ),
                   ),
                 ),

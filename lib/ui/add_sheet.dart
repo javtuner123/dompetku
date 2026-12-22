@@ -236,7 +236,7 @@ class _AddSheetState extends State<AddSheet> {
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: c, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: c, foregroundColor: C.on),
             onPressed: () => _confirmDebt(d, amt: amt),
             child: const Text('Cek lalu simpan'),
           ),
@@ -317,7 +317,7 @@ class _AddSheetState extends State<AddSheet> {
                   leading: Icon(AppIcons.of(a.icon), color: C.text),
                   title: Text(a.name, style: T.body(15)),
                   trailing: a.id == id
-                      ? const Icon(Icons.check_rounded, color: C.accent)
+                      ? Icon(Icons.check_rounded, color: C.accent)
                       : null,
                   onTap: () => Navigator.pop(c, a.id),
                 ),
@@ -472,7 +472,7 @@ class _AddSheetState extends State<AddSheet> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: C.coral,
-              foregroundColor: Colors.black,
+              foregroundColor: C.on,
             ),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
@@ -502,7 +502,7 @@ class _AddSheetState extends State<AddSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: C.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -637,7 +637,7 @@ class _AddSheetState extends State<AddSheet> {
                             c.name,
                             style: T.label(
                               13,
-                              color: sel ? Colors.black : C.text,
+                              color: sel ? C.on : C.text,
                             ),
                           ),
                         ),
@@ -708,7 +708,7 @@ class _AddSheetState extends State<AddSheet> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
-                    foregroundColor: Colors.black,
+                    foregroundColor: C.on,
                     disabledBackgroundColor: C.surface2,
                     disabledForegroundColor: C.faint,
                     shape: RoundedRectangleBorder(
@@ -725,7 +725,7 @@ class _AddSheetState extends State<AddSheet> {
                     style: T.display(
                       18,
                       color: (amount > 0 || _multiReady)
-                          ? Colors.black
+                          ? C.on
                           : C.faint,
                     ),
                   ),
@@ -763,7 +763,7 @@ class _AddSheetState extends State<AddSheet> {
                   t == TxType.expense ? 'Pengeluaran' : 'Pemasukan',
                   style: T.label(
                     13.5,
-                    color: type == t ? Colors.black : C.muted,
+                    color: type == t ? C.on : C.muted,
                   ),
                 ),
               ),
@@ -793,7 +793,7 @@ class _AddSheetState extends State<AddSheet> {
               onLongPress: k == '⌫' ? () => setState(() => digits = '') : null,
               child: Center(
                 child: k == '⌫'
-                    ? const Icon(Icons.backspace_outlined,
+                    ? Icon(Icons.backspace_outlined,
                         size: 22, color: C.text, semanticLabel: 'Hapus angka')
                     : Text(k, style: T.display(22, weight: FontWeight.w500)),
               ),
@@ -809,16 +809,6 @@ class _AddSheetState extends State<AddSheet> {
       initialDate: date,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      builder: (c, child) => Theme(
-        data: Theme.of(c).copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: C.accent,
-            onPrimary: Colors.black,
-            surface: C.surface,
-          ),
-        ),
-        child: child!,
-      ),
     );
     if (d != null) setState(() => date = d);
   }

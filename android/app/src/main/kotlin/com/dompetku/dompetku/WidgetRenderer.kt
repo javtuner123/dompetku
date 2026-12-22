@@ -34,11 +34,6 @@ object WidgetRenderer {
         Cat("masuk_lain", "Lainnya"),
     )
 
-    private const val LIME = 0xFFCBD89F.toInt()
-    private const val MUTED = 0xFFABB0A7.toInt()
-    private const val FAINT = 0xFF868C83.toInt()
-    private const val CORAL = 0xFFE8967F.toInt()
-
     fun input(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("dompet_widget_input", Context.MODE_PRIVATE)
 
@@ -61,6 +56,8 @@ object WidgetRenderer {
     /** Tampilan lengkap (dipanggil saat data dari Dart berubah). */
     fun full(ctx: Context, data: SharedPreferences = HomeWidgetPlugin.getData(ctx)): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.dompet_widget)
+        val t = WidgetTheme.of(ctx)
+        applyTheme(v, t)
         val loggedIn = data.getString("logged_in", "false") == "true"
         v.setViewVisibility(R.id.content, if (loggedIn) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.login_needed, if (loggedIn) View.GONE else View.VISIBLE)
@@ -79,9 +76,8 @@ object WidgetRenderer {
         v.setViewVisibility(R.id.balance_line, if (balance.isEmpty()) View.GONE else View.VISIBLE)
         val progress = if (stale) 0 else data.getString("progress", "0")?.toIntOrNull() ?: 0
         val over = !stale && data.getString("over", "false") == "true"
-        v.setViewVisibility(R.id.progress, if (over) View.GONE else View.VISIBLE)
-        v.setViewVisibility(R.id.progress_over, if (over) View.VISIBLE else View.GONE)
-        v.setProgressBar(R.id.progress, 100, progress, false)
+        v.tint(R.id.bar_fill, if (over) t.coral else t.accent)
+        v.setInt(R.id.bar_fill, "setImageLevel", if (over) 10_000 else progress * 100)
         v.setOnClickPendingIntent(R.id.header, HomeWidgetLaunchIntent.getActivity(
             ctx, MainActivity::class.java, Uri.parse("dompetku://audit")))
         v.setOnClickPendingIntent(R.id.open_app, openApp)
@@ -93,6 +89,25 @@ object WidgetRenderer {
 
         applyInput(ctx, v, data)
         return v
+    }
+
+    private fun RemoteViews.tint(id: Int, color: Int) = setInt(id, "setColorFilter", color)
+
+    /** Warnai semua bagian sesuai tema yang dipilih di aplikasi. */
+    private fun applyTheme(v: RemoteViews, t: WidgetTheme) {
+        v.tint(R.id.w_bg, t.surface)
+        v.tint(R.id.bar_track, t.surface2)
+        v.tint(R.id.open_bg, t.surface2)
+        v.tint(R.id.btn_expense_bg, t.accent)
+        v.tint(R.id.btn_income_bg, t.mint)
+        v.tint(R.id.btn_voice_bg, t.surface2)
+        v.tint(R.id.btn_voice_icon, t.text)
+        for (id in intArrayOf(R.id.today_spent, R.id.open_icon, R.id.balance_line, R.id.login_title))
+            v.setTextColor(id, t.text)
+        for (id in intArrayOf(R.id.spent_label, R.id.safe_daily, R.id.login_hint))
+            v.setTextColor(id, t.muted)
+        for (id in intArrayOf(R.id.btn_expense_text, R.id.btn_income_text))
+            v.setTextColor(id, t.on)
     }
 
     /** Hanya bagian input — dipakai untuk update parsial (tanpa kedip). */
@@ -116,6 +131,7 @@ object WidgetRenderer {
     /** Hanya baris status — update parsial, tanpa kedip. */
     private fun applyInput(ctx: Context, v: RemoteViews, data: SharedPreferences) {
         val inp = input(ctx)
+        val t = WidgetTheme.of(ctx)
         val now = System.currentTimeMillis()
         val localAt = inp.getLong("status_at", 0L)
         val lastAt = data.getString("last_action_at", "0")?.toLongOrNull() ?: 0L
@@ -129,15 +145,15 @@ object WidgetRenderer {
         when {
             localAt > lastAt && now - localAt < 20_000 -> {
                 v.setTextViewText(R.id.status, inp.getString("status", ""))
-                v.setTextColor(R.id.status, if (inp.getBoolean("status_err", false)) CORAL else MUTED)
+                v.setTextColor(R.id.status, if (inp.getBoolean("status_err", false)) t.coral else t.muted)
             }
             last.isNotEmpty() && now < until -> {
                 v.setTextViewText(R.id.status, last)
-                v.setTextColor(R.id.status, LIME)
+                v.setTextColor(R.id.status, t.accent)
             }
             else -> {
                 v.setTextViewText(R.id.status, "Ketuk tombol untuk mencatat")
-                v.setTextColor(R.id.status, FAINT)
+                v.setTextColor(R.id.status, t.faint)
             }
         }
     }

@@ -216,7 +216,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         drawVerticalLine: false,
         horizontalInterval: top / 4,
         getDrawingHorizontalLine: (_) =>
-            const FlLine(color: C.stroke, strokeWidth: 1, dashArray: [4, 4]),
+            FlLine(color: C.stroke, strokeWidth: 1, dashArray: [4, 4]),
       ),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(),
@@ -279,7 +279,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         color: sel ? c : c.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(6),
         backDrawRodData: BackgroundBarChartRodData(
-            show: true, toY: top, color: Colors.white.withValues(alpha: 0.03)),
+            show: true, toY: top, color: C.text.withValues(alpha: 0.04)),
       );
 
   /// Selisih pemasukan - pengeluaran s.d. hari ini (atau akhir bulan).
@@ -362,7 +362,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         drawVerticalLine: false,
         horizontalInterval: top / 4,
         getDrawingHorizontalLine: (_) =>
-            const FlLine(color: C.stroke, strokeWidth: 1, dashArray: [4, 4]),
+            FlLine(color: C.stroke, strokeWidth: 1, dashArray: [4, 4]),
       ),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(),

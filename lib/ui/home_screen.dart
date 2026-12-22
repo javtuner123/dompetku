@@ -108,7 +108,7 @@ class HomeScreen extends StatelessWidget {
                         style: T.body(13.5, color: C.muted)),
                   ]),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: C.faint),
+                Icon(Icons.chevron_right_rounded, color: C.faint),
               ]),
             ),
           ],
@@ -140,7 +140,7 @@ class HomeScreen extends StatelessWidget {
                     child: Row(children: [
                       Text(st.recentLimit == 0 ? 'Semua' : '${st.recentLimit} terakhir',
                           style: T.body(14, weight: FontWeight.w600, color: C.accent)),
-                      const Icon(Icons.expand_more_rounded, size: 20, color: C.accent),
+                      Icon(Icons.expand_more_rounded, size: 20, color: C.accent),
                     ]),
                   ),
                 ),
@@ -321,7 +321,7 @@ class _Plans extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(children: [
         for (final (i, (icon, title, info, page)) in rows.indexed) ...[
-          if (i > 0) const Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
+          if (i > 0) Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
           InkWell(
             onTap: () => _open(context, page),
             child: Padding(
@@ -335,7 +335,7 @@ class _Plans extends StatelessWidget {
                     Text(info, style: T.body(13.5, color: C.muted)),
                   ]),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: C.faint),
+                Icon(Icons.chevron_right_rounded, color: C.faint),
               ]),
             ),
           ),

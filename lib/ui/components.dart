@@ -10,14 +10,15 @@ export '../core/icons.dart';
 /// Kartu: dipakai hanya untuk mengelompokkan isi yang berkaitan.
 class Bento extends StatelessWidget {
   final Widget child;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? C.surface;
   final EdgeInsets padding;
   final double radius;
   final VoidCallback? onTap;
   const Bento({
     super.key,
     required this.child,
-    this.color = C.surface,
+    this._color,
     this.padding = const EdgeInsets.all(18),
     this.radius = 20,
     this.onTap,
@@ -49,7 +50,7 @@ class BackHeader extends StatelessWidget {
           tooltip: 'Kembali',
           padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_rounded, color: C.text),
+          icon: Icon(Icons.arrow_back_rounded, color: C.text),
         ),
         Expanded(child: Text(title, style: T.display(22))),
         ?trailing,
@@ -60,8 +61,9 @@ class BackHeader extends StatelessWidget {
 class PrimaryButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
-  final Color color;
-  const PrimaryButton(this.label, this.onPressed, {super.key, this.color = C.accent});
+  final Color? _color;
+  Color get color => _color ?? C.accent;
+  const PrimaryButton(this.label, this.onPressed, {super.key, this._color});
   @override
   Widget build(BuildContext context) => SizedBox(
         width: double.infinity,
@@ -80,8 +82,9 @@ class PrimaryButton extends StatelessWidget {
 /// Batang kemajuan polos.
 class ProgressLine extends StatelessWidget {
   final double value;
-  final Color color;
-  const ProgressLine(this.value, {super.key, this.color = C.accent});
+  final Color? _color;
+  Color get color => _color ?? C.accent;
+  const ProgressLine(this.value, {super.key, this._color});
   @override
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(3),
@@ -183,11 +186,13 @@ class SectionTitle extends StatelessWidget {
 
 class Chip2 extends StatelessWidget {
   final String text;
-  final Color bg;
-  final Color fg;
+  final Color? _bg;
+  Color get bg => _bg ?? C.surface2;
+  final Color? _fg;
+  Color get fg => _fg ?? C.text;
   final IconData? icon;
   const Chip2(this.text,
-      {super.key, this.bg = C.surface2, this.fg = C.text, this.icon});
+      {super.key, this._bg, this._fg, this.icon});
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -258,9 +263,10 @@ class TxTile extends StatelessWidget {
 /// Ikon dalam kotak membulat (pengganti emoji besar di kartu).
 class IconTile extends StatelessWidget {
   final IconData icon;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? C.accent;
   final double size;
-  const IconTile(this.icon, {super.key, this.color = C.accent, this.size = 46});
+  const IconTile(this.icon, {super.key, this._color, this.size = 46});
   @override
   Widget build(BuildContext context) => Container(
         width: size,

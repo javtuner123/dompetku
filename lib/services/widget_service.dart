@@ -7,6 +7,7 @@ import 'salary_service.dart';
 import 'dart:convert';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -15,6 +16,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/env.dart';
 import '../core/format.dart';
+import '../core/theme.dart';
 import '../data/db.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
@@ -131,6 +133,19 @@ class WidgetService {
         ], androidName: androidProvider);
         await prefs.setString('w_sched', today);
       } catch (_) {}
+    }
+  }
+
+  /// Kirim tema ke shortcut & pop-up input. Dua palet dikirim supaya mode
+  /// "Ikuti HP" bisa dipilih sisi Android tanpa membuka aplikasi.
+  static Future<void> saveTheme(AppMode mode, AppAccent accent) async {
+    try {
+      await HomeWidget.saveWidgetData('theme_mode', mode.name);
+      await HomeWidget.saveWidgetData('theme_dark', Palette.dark(accent.dark).forWidget);
+      await HomeWidget.saveWidgetData('theme_light', Palette.light(accent.light).forWidget);
+      await HomeWidget.updateWidget(androidName: androidProvider);
+    } catch (e) {
+      debugPrint('widget theme: $e');
     }
   }
 

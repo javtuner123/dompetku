@@ -313,6 +313,18 @@ class SettingsStore {
   static Future<void> setSecureScreen(bool v) async =>
       (await _prefs()).setBool('secure_screen', v);
 
+  // --- tema (setelan HP ini) ---
+  static Future<(String?, String?)> theme() async {
+    final p = await _prefs();
+    return (p.getString('theme_mode'), p.getString('theme_accent'));
+  }
+
+  static Future<void> setTheme(String mode, String accent) async {
+    final p = await _prefs();
+    await p.setString('theme_mode', mode);
+    await p.setString('theme_accent', accent);
+  }
+
   static Future<String?> syncEmail() async =>
       (await _prefs()).getString('sb_email');
   static Future<void> setSyncEmail(String? e) async {

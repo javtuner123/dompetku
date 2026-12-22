@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Isi batang kemajuan: panjangnya diatur lewat setImageLevel (0-10000) -->
+<clip xmlns:android="http://schemas.android.com/apk/res/android"
+    android:clipOrientation="horizontal"
+    android:drawable="@drawable/w_bar"
+    android:gravity="start" />

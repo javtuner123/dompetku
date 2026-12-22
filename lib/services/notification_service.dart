@@ -102,7 +102,7 @@ class NotificationService {
       channelDescription: 'Pengingat jatuh tempo & autodebet cicilan',
       importance: Importance.high,
       priority: Priority.high,
-      color: Color(0xFFB79CFF),
+      color: Color(0xFFCBD89F),
     ),
     iOS: DarwinNotificationDetails(),
   );

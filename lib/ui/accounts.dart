@@ -23,7 +23,7 @@ class AccountsCard extends StatelessWidget {
         onTap: () => showAccountEditor(context),
         child: Row(
           children: [
-            const IconTile(Icons.account_balance_rounded, color: C.lavender),
+            IconTile(Icons.account_balance_rounded, color: C.lavender),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -38,7 +38,7 @@ class AccountsCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.add_rounded, size: 26, color: C.accent),
+            Icon(Icons.add_rounded, size: 26, color: C.accent),
           ],
         ),
       );
@@ -53,7 +53,7 @@ class AccountsCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(children: [
         for (final (i, a) in list.take(4).indexed) ...[
-          if (i > 0) const Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
+          if (i > 0) Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
           InkWell(
             onTap: () => showAccountEditor(context, account: a),
             child: Padding(
@@ -116,7 +116,7 @@ class AccountField extends StatelessWidget {
           title: Text(name, style: T.body(15.5, weight: FontWeight.w600)),
           subtitle: balance == null ? null : Text(rp(balance), style: T.label(13)),
           trailing: (selected ?? _none) == id
-              ? const Icon(Icons.check_rounded, color: C.accent)
+              ? Icon(Icons.check_rounded, color: C.accent)
               : null,
           onTap: () => Navigator.pop(c, id),
         );
@@ -172,7 +172,7 @@ class AccountField extends StatelessWidget {
               if (a != null)
                 Text(rp(st.balances[a.id] ?? 0), style: T.body(14, color: C.muted)),
               const SizedBox(width: 4),
-              const Icon(Icons.expand_more_rounded, color: C.muted),
+              Icon(Icons.expand_more_rounded, color: C.muted),
             ]),
           ),
         ),
@@ -209,12 +209,12 @@ class AccountPicker extends StatelessWidget {
           child: icon == null
               ? Text(
                   label,
-                  style: T.label(13, color: sel ? Colors.black : C.text),
+                  style: T.label(13, color: sel ? C.on : C.text),
                 )
               : IconLabel(
                   icon,
                   label,
-                  style: T.label(13, color: sel ? Colors.black : C.text),
+                  style: T.label(13, color: sel ? C.on : C.text),
                 ),
         ),
       );
@@ -402,7 +402,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: current == 0 ? C.accent : C.surface2,
-                    foregroundColor: current == 0 ? Colors.black : C.text,
+                    foregroundColor: current == 0 ? C.on : C.text,
                   ),
                   onPressed: () => Navigator.pop(c, 0),
                   child: const Text('Akhir bulan'),
@@ -428,7 +428,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                           '$d',
                           style: T.label(
                             14,
-                            color: d == current ? Colors.black : C.text,
+                            color: d == current ? C.on : C.text,
                           ),
                         ),
                       ),
@@ -453,7 +453,7 @@ class _AccountSheetState extends State<_AccountSheet> {
       ),
       child: Text(
         label,
-        style: T.label(12.5, color: sel ? Colors.black : C.text),
+        style: T.label(12.5, color: sel ? C.on : C.text),
       ),
     ),
   );
@@ -746,7 +746,7 @@ class _AccountSheetState extends State<_AccountSheet> {
             contentPadding: EdgeInsets.zero,
             dense: true,
             value: tax,
-            activeThumbColor: Colors.black,
+            activeThumbColor: C.on,
             activeTrackColor: C.accent,
             onChanged: (v) => setState(() => tax = v),
             title: Text('Potong pajak bunga 20%', style: T.body(14)),
@@ -916,7 +916,7 @@ class _AccountSheetState extends State<_AccountSheet> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: C.coral,
-              foregroundColor: Colors.black,
+              foregroundColor: C.on,
             ),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Hapus'),
@@ -940,7 +940,7 @@ class _AccountSheetState extends State<_AccountSheet> {
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: C.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -996,7 +996,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                           child: Icon(
                             AppIcons.of(e),
                             size: 22,
-                            color: sel ? Colors.black : C.text,
+                            color: sel ? C.on : C.text,
                           ),
                         ),
                       );
@@ -1083,7 +1083,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                   child: FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: C.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: C.on,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
                       ),
@@ -1091,7 +1091,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                     onPressed: busy ? null : (isNew ? _saveNew : _saveEdit),
                     child: Text(
                       isNew ? 'Tambah rekening' : 'Simpan',
-                      style: T.display(17, color: Colors.black),
+                      style: T.display(17, color: C.on),
                     ),
                   ),
                 ),
@@ -1184,14 +1184,14 @@ class _TransferDialogState extends State<_TransferDialog> {
                   a.name,
                   style: T.label(
                     13,
-                    color: a.id == to.id ? Colors.black : C.text,
+                    color: a.id == to.id ? C.on : C.text,
                   ),
                 ),
                 selected: a.id == to.id,
                 selectedColor: C.accent,
                 labelStyle: T.label(
                   13,
-                  color: a.id == to.id ? Colors.black : C.text,
+                  color: a.id == to.id ? C.on : C.text,
                 ),
                 onSelected: (_) => setState(() => to = a),
               ),
@@ -1223,7 +1223,7 @@ class _TransferDialogState extends State<_TransferDialog> {
       FilledButton(
         style: FilledButton.styleFrom(
           backgroundColor: C.accent,
-          foregroundColor: Colors.black,
+          foregroundColor: C.on,
         ),
         onPressed: () {
           final v = int.tryParse(amount.text.replaceAll(RegExp(r'[^0-9]'), ''));
@@ -1282,7 +1282,7 @@ Future<int?> _amountDialog(
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: C.accent,
-            foregroundColor: Colors.black,
+            foregroundColor: C.on,
           ),
           onPressed: () => Navigator.pop(d, _AccountSheetState._parse(c.text)),
           child: const Text('Simpan'),
@@ -1426,7 +1426,7 @@ class AccountsScreen extends StatelessWidget {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: C.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: C.on,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -1435,7 +1435,7 @@ class AccountsScreen extends StatelessWidget {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(
                   'Tambah rekening / kantong',
-                  style: T.display(16, color: Colors.black),
+                  style: T.display(16, color: C.on),
                 ),
               ),
             ),

@@ -62,12 +62,12 @@ class _DebtsScreenState extends State<DebtsScreen> {
       backgroundColor: C.bg,
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: C.accent,
-        foregroundColor: Colors.black,
+        foregroundColor: C.on,
         elevation: 0,
         onPressed: () => showDebtEditor(context, kind: kind),
         icon: const Icon(Icons.add_rounded),
         label: Text(kind == DebtKind.utang ? 'Catat utang' : 'Catat piutang',
-            style: T.body(15, weight: FontWeight.w600, color: Colors.black)),
+            style: T.body(15, weight: FontWeight.w600, color: C.on)),
       ),
       body: SafeArea(
         child: ListView(
@@ -125,7 +125,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
         padding: EdgeInsets.zero,
         child: Column(children: [
           for (final (i, p) in l.indexed) ...[
-            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16, color: C.stroke),
+            if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: C.stroke),
             _personRow(p),
           ],
         ]),
@@ -157,11 +157,11 @@ class _DebtsScreenState extends State<DebtsScreen> {
           ),
           const SizedBox(width: 10),
           if (p.settled)
-            const Icon(Icons.check_rounded, color: C.mint, size: 20)
+            Icon(Icons.check_rounded, color: C.mint, size: 20)
           else
             Text(rp(p.remaining),
                 style: T.body(15.5, weight: FontWeight.w600, color: debtColor(p.kind))),
-          const Icon(Icons.chevron_right_rounded, color: C.faint),
+          Icon(Icons.chevron_right_rounded, color: C.faint),
         ]),
       ),
     );
@@ -218,7 +218,7 @@ Future<void> showDebtPerson(BuildContext context, DebtPerson p) => showAppSheet(
 Widget _debtRow(BuildContext c, AppState st, Debt d) {
   final mine = d.kind == DebtKind.utang;
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const Divider(height: 1, color: C.stroke),
+    Divider(height: 1, color: C.stroke),
     const SizedBox(height: 4),
     Row(children: [
       Expanded(
@@ -231,7 +231,7 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
       Text(rp(d.amount), style: T.body(15, weight: FontWeight.w600)),
       IconButton(
         tooltip: 'Hapus catatan',
-        icon: const Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
+        icon: Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
         onPressed: () async {
           final ok = await confirmDelete(
             c,
@@ -257,7 +257,7 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
               ),
             ),
             Text(rp(t.amount), style: T.body(13.5, color: C.mint)),
-            const Icon(Icons.chevron_right_rounded, color: C.faint, size: 20),
+            Icon(Icons.chevron_right_rounded, color: C.faint, size: 20),
           ]),
         ),
       ),

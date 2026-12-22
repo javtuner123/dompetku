@@ -58,7 +58,7 @@ class _LockScreenState extends State<LockScreen> {
                   color: C.accent,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Icon(Icons.lock_rounded, size: 32, color: Colors.black),
+                child: Icon(Icons.lock_rounded, size: 32, color: C.on),
               ),
               const SizedBox(height: 28),
               Text('Dompetku terkunci', style: T.display(24)),
@@ -108,7 +108,7 @@ class _LockScreenState extends State<LockScreen> {
                       Expanded(
                         child: FilledButton(
                           style: FilledButton.styleFrom(
-                              backgroundColor: C.coral, foregroundColor: Colors.black),
+                              backgroundColor: C.coral, foregroundColor: C.on),
                           onPressed: () => context.read<AppState>().signOut(),
                           child: const Text('Keluar'),
                         ),
@@ -123,13 +123,13 @@ class _LockScreenState extends State<LockScreen> {
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: C.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: C.on,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: busy ? null : _unlock,
                     icon: const Icon(Icons.fingerprint_rounded),
-                    label: Text('Buka kunci', style: T.display(18, color: Colors.black)),
+                    label: Text('Buka kunci', style: T.display(18, color: C.on)),
                   ),
                 ),
                 const SizedBox(height: 10),

@@ -19,6 +19,7 @@
         android:paddingBottom="16dp">
 
         <View
+            android:id="@+id/q_handle"
             android:layout_width="40dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
@@ -26,6 +27,7 @@
 
         <!-- Jenis -->
         <LinearLayout
+            android:id="@+id/q_tabs"
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:layout_marginTop="14dp"

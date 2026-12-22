@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -30,6 +31,7 @@ Future<void> _postStart(AppState state) async {
   try {
     await WidgetService.registerCallback();
     WidgetService.refresh();
+    await WidgetService.saveTheme(state.themeMode, state.themeAccent);
   } catch (e) {
     debugPrint('shortcut init: $e');
   }
@@ -44,8 +46,53 @@ Future<void> _postStart(AppState state) async {
   state.startAutoSync();
 }
 
-class DompetkuApp extends StatelessWidget {
+class DompetkuApp extends StatefulWidget {
   const DompetkuApp({super.key});
+  @override
+  State<DompetkuApp> createState() => _DompetkuAppState();
+}
+
+class _DompetkuAppState extends State<DompetkuApp> with WidgetsBindingObserver {
+  late final AppState _st = context.read<AppState>();
+  late (AppMode, AppAccent, bool) _applied;
+
+  @override
+  void initState() {
+    super.initState();
+    _use();
+    _st.addListener(_applyTheme);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _st.removeListener(_applyTheme);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() => _applyTheme();
+
+  void _use() {
+    C.palette = Palette.of(_st.themeMode, _st.themeAccent,
+        WidgetsBinding.instance.platformDispatcher.platformBrightness);
+    _applied = (_st.themeMode, _st.themeAccent, C.palette.isDark);
+  }
+
+  /// Warna dibaca dari [C], bukan dari context, jadi semua layar yang
+  /// terbuka (termasuk widget `const`) harus digambar ulang.
+  void _applyTheme() {
+    final old = _applied;
+    _use();
+    if (old == _applied) return;
+    void rebuild(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(rebuild);
+    }
+
+    rebuild(context as Element);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,10 +114,19 @@ class DompetkuApp extends StatelessWidget {
         child: home,
       ),
       // Layar kunci di atas Navigator, jadi juga menutupi sheet & dialog.
-      builder: (context, child) => Stack(children: [
-        child!,
-        if (st.locked) const Positioned.fill(child: LockScreen()),
-      ]),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: (C.palette.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: C.surface,
+          systemNavigationBarIconBrightness:
+              C.palette.isDark ? Brightness.light : Brightness.dark,
+        ),
+        child: Stack(children: [
+          child!,
+          if (st.locked) const Positioned.fill(child: LockScreen()),
+        ]),
+      ),
     );
   }
 }

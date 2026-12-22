@@ -138,8 +138,8 @@ class _AuthScreenState extends State<AuthScreen> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                       color: C.accent, borderRadius: BorderRadius.circular(14)),
-                  child: const Icon(Icons.account_balance_wallet_rounded,
-                      size: 26, color: Colors.black),
+                  child: Icon(Icons.account_balance_wallet_rounded,
+                      size: 26, color: C.on),
                 ),
                 const SizedBox(width: 12),
                 Text('Dompetku', style: T.display(20)),
@@ -218,12 +218,12 @@ class _AuthScreenState extends State<AuthScreen> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: busy
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 24,
                           height: 24,
                           child: CircularProgressIndicator(
                               strokeWidth: 2.5, color: C.accent))
-                      : Text(cta, style: T.display(18, color: Colors.black)),
+                      : Text(cta, style: T.display(18, color: C.on)),
                 ),
               ),
               const SizedBox(height: 16),
@@ -268,7 +268,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   child: Text(m == _Mode.masuk ? 'Masuk' : 'Daftar',
                       style: T.label(14,
-                          color: mode == m ? Colors.black : C.muted)),
+                          color: mode == m ? C.on : C.muted)),
                 ),
               ),
             ),

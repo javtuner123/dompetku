@@ -23,7 +23,7 @@ class UpdateCard extends StatelessWidget {
         color: C.surface,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const IconTile(Icons.system_update_rounded, color: C.accent, size: 42),
+            IconTile(Icons.system_update_rounded, color: C.accent, size: 42),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -60,12 +60,12 @@ class UpdateCard extends StatelessWidget {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: C.accent,
-                  foregroundColor: Colors.black,
+                  foregroundColor: C.on,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
                 onPressed: st.applyUpdate,
                 icon: const Icon(Icons.download_rounded),
-                label: Text('Perbarui', style: T.display(15, color: Colors.black)),
+                label: Text('Perbarui', style: T.display(15, color: C.on)),
               ),
             ),
           if (st.updateError != null) ...[
@@ -118,7 +118,7 @@ class _VersionRowState extends State<VersionRow> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Row(children: [
-            const Icon(Icons.system_update_rounded, size: 22, color: C.muted),
+            Icon(Icons.system_update_rounded, size: 22, color: C.muted),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -128,12 +128,12 @@ class _VersionRowState extends State<VersionRow> {
               ]),
             ),
             if (checking)
-              const SizedBox(
+              SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2, color: C.accent))
             else
-              const Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
+              Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
           ]),
         ),
       ),

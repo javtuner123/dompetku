@@ -4,6 +4,7 @@ import 'friends_ui.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
 import 'salary_settings.dart';
+import 'theme_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,13 +37,25 @@ class SettingsScreen extends StatelessWidget {
               const _AccountCard(),
             ],
 
+            const SectionTitle('Tampilan'),
+            Bento(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: _row(
+                Icons.palette_rounded,
+                'Tema',
+                '${st.themeMode.label}, ${st.themeAccent.label.toLowerCase()}',
+                () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const ThemeScreen())),
+              ),
+            ),
+
             const SectionTitle('Keamanan'),
             Bento(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               child: Column(children: [
                 SwitchListTile(
                   value: st.appLock,
-                  activeThumbColor: Colors.black,
+                  activeThumbColor: C.on,
                   activeTrackColor: C.accent,
                   title: Text('Kunci aplikasi',
                       style: T.body(15, weight: FontWeight.w600)),
@@ -58,7 +71,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 SwitchListTile(
                   value: st.secureScreen,
-                  activeThumbColor: Colors.black,
+                  activeThumbColor: C.on,
                   activeTrackColor: C.accent,
                   title: Text('Sembunyikan dari recent apps',
                       style: T.body(15, weight: FontWeight.w600)),
@@ -114,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
               child: Column(children: [
                 SwitchListTile(
                   value: s.reminderOn,
-                  activeThumbColor: Colors.black,
+                  activeThumbColor: C.on,
                   activeTrackColor: C.accent,
                   title: Text('Ingatkan audit harian', style: T.body(15, weight: FontWeight.w600)),
                   subtitle: Text('Notifikasi setiap hari', style: T.label(12)),
@@ -141,7 +154,7 @@ class SettingsScreen extends StatelessWidget {
               child: Column(children: [
                 SwitchListTile(
                   value: s.widgetPrivacy,
-                  activeThumbColor: Colors.black,
+                  activeThumbColor: C.on,
                   activeTrackColor: C.accent,
                   title: Text('Sembunyikan nominal di shortcut',
                       style: T.body(15, weight: FontWeight.w600)),
@@ -188,7 +201,7 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(width: 10),
             Text(value, style: T.label(13)),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
+            Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
           ]),
         ),
       );
@@ -281,7 +294,7 @@ class _AccountCard extends StatelessWidget {
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: C.coral, foregroundColor: Colors.black),
+                backgroundColor: C.coral, foregroundColor: C.on),
             onPressed: () => Navigator.pop(d, true),
             child: const Text('Keluar'),
           ),
@@ -310,7 +323,7 @@ Future<String?> _textDialog(BuildContext context, String title, String initial) 
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Batal')),
         FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: C.on),
             onPressed: () => Navigator.pop(d, c.text.trim()),
             child: const Text('Simpan')),
       ],
@@ -340,7 +353,7 @@ Future<int?> _numberDialog(BuildContext context, String title, int initial) {
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Batal')),
         FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: C.accent, foregroundColor: C.on),
             onPressed: () => Navigator.pop(d, int.tryParse(c.text) ?? 0),
             child: const Text('Simpan')),
       ],

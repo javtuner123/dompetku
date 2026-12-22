@@ -252,19 +252,19 @@ class _AuditScreenState extends State<AuditScreen> {
         decoration: BoxDecoration(
           color: filled ? color.withValues(alpha: isSel ? 1 : 0.85) : C.surface2.withValues(alpha: future ? 0.4 : 1),
           borderRadius: BorderRadius.circular(12),
-          border: isSel ? Border.all(color: Colors.white, width: 2) : null,
+          border: isSel ? Border.all(color: C.text, width: 2) : null,
         ),
         child: Stack(children: [
           Center(
             child: Text('${d.day.day}',
                 style: T.label(13,
-                    color: filled ? Colors.black : (future ? C.faint : C.muted))),
+                    color: filled ? C.on : (future ? C.faint : C.muted))),
           ),
           if (d.anomaly)
-            const Positioned(
+            Positioned(
                 right: 4,
                 top: 2,
-                child: Icon(Icons.priority_high_rounded, size: 11, color: Colors.black)),
+                child: Icon(Icons.priority_high_rounded, size: 11, color: C.on)),
         ]),
       ),
     );
