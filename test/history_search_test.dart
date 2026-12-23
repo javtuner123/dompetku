@@ -131,6 +131,7 @@ void main() {
     expect(identical(t.state(find.byType(EditableText)), before), isTrue);
     expect(find.text('1 catatan'), findsOneWidget);
     expect(find.text('Molen'), findsOneWidget);
+    expect(find.text('Makan · GoPay · 09:00'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'zzzz');
     await t.pumpAndSettle();
     expect(find.text('Tidak ketemu'), findsOneWidget);

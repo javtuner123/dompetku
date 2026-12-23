@@ -5,6 +5,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
 import '../services/history_search.dart';
+import '../services/insights.dart';
 import '../state/app_state.dart';
 import 'add_sheet.dart';
 import 'audit_screen.dart' show MonthSwitcher;
@@ -32,7 +33,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         .where((t) => t.type == widget.type)
         .toList()
       ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
-    final total = list.fold<int>(0, (a, t) => a + t.amount);
+    final total = Insights.sumOf(list, widget.type);
+    final loanNote = Insights.loanNote(list);
 
     // Kelompokkan per hari
     final groups = <DateTime, List<Txn>>{};
@@ -68,6 +70,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 Chip2('${list.length} transaksi'),
               ]),
             ),
+            if (loanNote != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
+                child: Text(loanNote, style: T.body(13, color: C.muted)),
+              ),
             if (list.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
@@ -87,8 +94,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
                 child: Row(children: [
                   Expanded(child: Text(dayLabel(e.key), style: T.label(13, color: C.text))),
-                  Text(rp(e.value.fold<int>(0, (a, t) => a + t.amount)),
-                      style: T.label(13, color: color)),
+                  if (Insights.sumOf(e.value, widget.type) case final sum when sum > 0)
+                    Text(rp(sum), style: T.label(13, color: color)),
                 ]),
               ),
               Bento(

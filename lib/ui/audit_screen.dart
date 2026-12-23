@@ -141,6 +141,11 @@ class _AuditScreenState extends State<AuditScreen> {
               const SizedBox(height: 14),
               _limitLine(sel),
             ],
+            if (Insights.loanSum(sel.txns) case final loans?) ...[
+              const SizedBox(height: 10),
+              Text('Saldo juga berubah karena utang piutang: $loans.',
+                  style: T.body(13, color: C.muted)),
+            ],
             if (sel.anomaly) ...[
               const SizedBox(height: 12),
               Text(
@@ -206,7 +211,10 @@ class _AuditScreenState extends State<AuditScreen> {
                 Text('+${rp(d.income)}', style: T.body(13, color: C.mint)),
               if (d.expense > 0)
                 Text('-${rp(d.expense)}', style: T.body(13, color: C.coral)),
-              if (d.income == 0 && d.expense == 0)
+              if (d.loan != 0)
+                Text('${d.loan < 0 ? '-' : '+'}${rp(d.loan.abs())} utang',
+                    style: T.body(13, color: C.muted)),
+              if (d.income == 0 && d.expense == 0 && d.loan == 0)
                 Text('Tidak ada transaksi', style: T.body(12.5, color: C.muted)),
             ]),
           ),

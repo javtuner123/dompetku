@@ -87,6 +87,13 @@ class Txn {
   });
 
   bool get isExpense => type == TxType.expense;
+
+  /// Pinjam-meminjam dan pembayarannya: mengubah saldo rekening, tetapi
+  /// bukan pemasukan atau pengeluaran.
+  bool get isLoan => debtCategories.any((c) => c.key == category);
+
+  /// Pengeluaran sungguhan (tanpa utang piutang).
+  bool get isSpending => isExpense && !isLoan;
   Category get cat => categoryOf(category);
 
   Txn copyWith({

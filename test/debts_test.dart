@@ -229,6 +229,42 @@ void main() {
     });
   });
 
+  test('utang piutang mengubah saldo, tidak dihitung sebagai masuk/keluar', () {
+    final at = DateTime(2026, 12, 3, 12);
+    Txn tx(String id, int a, String cat, TxType t, DateTime d) => Txn(
+        id: id, type: t, amount: a, category: cat, occurredAt: d, updatedAt: d, accountId: 'bca');
+    final lent = buildDebtOrigin(
+        Debt(id: 'd1', person: 'Andi', kind: DebtKind.piutang, amount: 500000, date: at), 'bca', at);
+    final owed = buildDebtOrigin(
+        Debt(id: 'd2', person: 'Budi', kind: DebtKind.utang, amount: 200000, date: at), 'bca', at);
+    final paid = buildDebtPayment(
+        [Debt(id: 'd2', person: 'Budi', kind: DebtKind.utang, amount: 200000, date: at)],
+        'Budi', DebtKind.utang, 200000, accountId: 'bca', at: DateTime(2026, 12, 4, 8)).txns;
+    final txns = [
+      tx('g', 1000000, 'gaji', TxType.income, DateTime(2026, 12, 1, 9)),
+      tx('m', 50000, 'makan', TxType.expense, at),
+      lent, owed, ...paid,
+    ];
+    final bca = Account(id: 'bca', name: 'BCA', updatedAt: at);
+    final ins = Insights(txns, const AppSettings(),
+        now: DateTime(2026, 12, 4, 10), balances: computeBalances([bca], txns));
+    expect(ins.monthIncome, 1000000);
+    expect(ins.monthExpense, 50000);
+    expect(ins.todayExpense, 0);
+    expect(ins.money, 450000);
+    expect(ins.categoryBreakdown(ins.month).map((c) => c.cat.key), ['makan']);
+    final days = ins.auditMonth(DateTime(2026, 12));
+    expect(days[2].expense, 50000);
+    expect(days[2].loan, -300000);
+    expect(days[2].balance, 650000);
+    expect(days[2].balance! - days[2].net, days[1].balance);
+    expect(days[3].balance, 450000);
+    expect(days[3].verdict, isNot(DayVerdict.boros));
+    expect(Insights.loanNote([lent, owed]),
+        'Utang piutang tidak dihitung: keluar Rp 500.000, masuk Rp 200.000.');
+    expect(Insights.loanNote([txns.first]), isNull);
+  });
+
   test('saldo per hari = saldo kemarin + masuk − keluar', () {
     Txn tx(String id, int a, DateTime at, TxType t) =>
         Txn(id: id, type: t, amount: a, category: 'makan', occurredAt: at, updatedAt: at);

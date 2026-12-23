@@ -34,10 +34,14 @@ class DayAudit {
   /// Saldo di akhir hari (sisa uang sesudah semua transaksi hari itu),
   /// null untuk hari yang belum tiba.
   final int? balance;
-  const DayAudit(this.day, this.expense, this.income, this.txns, this.verdict,
-      this.anomaly, this.topCategory, [this.limit, this.balance]);
 
-  int get net => income - expense;
+  /// Utang piutang hari itu: masuk dikurangi keluar. Mengubah saldo, tetapi
+  /// tidak ikut dinilai.
+  final int loan;
+  const DayAudit(this.day, this.expense, this.income, this.txns, this.verdict,
+      this.anomaly, this.topCategory, [this.limit, this.balance, this.loan = 0]);
+
+  int get net => income - expense + loan;
 
   /// Sisa batas hari itu (negatif = lewat batas).
   int? get left => limit == null ? null : limit! - expense;
@@ -87,13 +91,11 @@ class Insights {
   /// Uang yang dimiliki sekarang: saldo semua rekening + transaksi bulan ini
   /// yang tidak terikat rekening. Tanpa rekening: pemasukan − pengeluaran.
   late final int money = () {
-    if (!hasAccounts) return balance;
+    if (!hasAccounts) return flow(monthTx);
     final untied = monthTx.where(
       (t) => t.accountId == null || !_balances.containsKey(t.accountId),
     );
-    return _balances.values.fold(0, (a, b) => a + b) +
-        sumOf(untied, TxType.income) -
-        sumOf(untied, TxType.expense);
+    return _balances.values.fold(0, (a, b) => a + b) + flow(untied);
   }();
 
   late final DateTime month = monthStart(now);
@@ -108,8 +110,33 @@ class Insights {
         .toList();
   }
 
+  /// Total pemasukan atau pengeluaran, tanpa utang piutang.
   static int sumOf(Iterable<Txn> t, TxType type) =>
-      t.where((e) => e.type == type).fold(0, (a, e) => a + e.amount);
+      t.where((e) => e.type == type && !e.isLoan).fold(0, (a, e) => a + e.amount);
+
+  /// Perubahan uang yang sebenarnya, termasuk utang piutang.
+  static int flow(Iterable<Txn> t) =>
+      t.fold(0, (a, e) => a + (e.isExpense ? -e.amount : e.amount));
+
+  /// Penjelasan untuk layar yang totalnya tidak memuat utang piutang;
+  /// null bila tidak ada.
+  static String? loanNote(Iterable<Txn> t) {
+    final x = loanSum(t);
+    return x == null ? null : 'Utang piutang tidak dihitung: $x.';
+  }
+
+  /// "keluar Rp 50.000, masuk Rp 20.000"; null bila tidak ada utang piutang.
+  static String? loanSum(Iterable<Txn> t) {
+    final loans = t.where((e) => e.isLoan);
+    if (loans.isEmpty) return null;
+    int of(TxType x) =>
+        loans.where((e) => e.type == x).fold(0, (a, e) => a + e.amount);
+    final out = of(TxType.expense), inn = of(TxType.income);
+    return [
+      if (out > 0) 'keluar ${rp(out)}',
+      if (inn > 0) 'masuk ${rp(inn)}',
+    ].join(', ');
+  }
 
   late final int monthIncome = sumOf(monthTx, TxType.income);
   late final int monthExpense = sumOf(monthTx, TxType.expense);
@@ -186,8 +213,8 @@ class Insights {
       });
 
   List<CatSlice> categoryBreakdown(DateTime m) {
-    final tx = inMonth(m).where((t) => t.isExpense);
-    final prev = inMonth(DateTime(m.year, m.month - 1)).where((t) => t.isExpense);
+    final tx = inMonth(m).where((t) => t.isSpending);
+    final prev = inMonth(DateTime(m.year, m.month - 1)).where((t) => t.isSpending);
     final total = tx.fold<int>(0, (a, t) => a + t.amount);
     final byCat = <String, int>{};
     for (final t in tx) {
@@ -210,7 +237,7 @@ class Insights {
   List<int> cumulativeDaily(DateTime m, {TxType type = TxType.expense}) {
     final n = daysInMonth(m);
     final perDay = List<int>.filled(n, 0);
-    for (final t in inMonth(m).where((t) => t.type == type)) {
+    for (final t in inMonth(m).where((t) => t.type == type && !t.isLoan)) {
       perDay[t.occurredAt.day - 1] += t.amount;
     }
     var acc = 0;
@@ -222,7 +249,7 @@ class Insights {
     final tx = inMonth(m);
     final n = daysInMonth(m);
     final expenses = List<int>.filled(n, 0);
-    for (final t in tx.where((t) => t.isExpense)) {
+    for (final t in tx.where((t) => t.isSpending)) {
       expenses[t.occurredAt.day - 1] += t.amount;
     }
     final nonZero = expenses.where((e) => e > 0).toList()..sort();
@@ -233,13 +260,11 @@ class Insights {
 
     // Sisa uang di akhir bulan m: uang sekarang dikurangi transaksi sesudahnya.
     final end = nextMonth(m);
-    int net(Iterable<Txn> t) =>
-        sumOf(t, TxType.income) - sumOf(t, TxType.expense);
     final int moneyEnd;
     if (hasAccounts || sameDay(monthStart(m), month)) {
-      moneyEnd = money - net(all.where((t) => !t.occurredAt.isBefore(end)));
+      moneyEnd = money - flow(all.where((t) => !t.occurredAt.isBefore(end)));
     } else {
-      moneyEnd = net(tx);
+      moneyEnd = flow(tx);
     }
     final today = DateTime(now.year, now.month, now.day);
 
@@ -248,9 +273,9 @@ class Insights {
       int? limit;
       int? balance;
       if (!day.isAfter(today)) {
-        balance = moneyEnd - net(tx.where((t) => t.occurredAt.day > i + 1));
+        balance = moneyEnd - flow(tx.where((t) => t.occurredAt.day > i + 1));
         // Uang di awal hari = uang akhir bulan − transaksi hari itu & sesudahnya.
-        final start = moneyEnd - net(tx.where((t) => t.occurredAt.day > i));
+        final start = moneyEnd - flow(tx.where((t) => t.occurredAt.day > i));
         final int pool;
         if (s.monthlyBudget <= 0) {
           pool = start;
@@ -279,7 +304,7 @@ class Insights {
         v = DayVerdict.boros;
       }
       final byCat = <String, int>{};
-      for (final t in dt.where((t) => t.isExpense)) {
+      for (final t in dt.where((t) => t.isSpending)) {
         byCat[t.category] = (byCat[t.category] ?? 0) + t.amount;
       }
       final top = byCat.isEmpty
@@ -289,7 +314,8 @@ class Insights {
               .first
               .key);
       return DayAudit(day, exp, inc, dt, v,
-          median > 0 && exp > median * 2 && nonZero.length >= 4, top, limit, balance);
+          median > 0 && exp > median * 2 && nonZero.length >= 4, top, limit, balance,
+          flow(dt.where((t) => t.isLoan)));
     });
   }
 
@@ -368,7 +394,7 @@ class Insights {
     }
 
     // 4. Kebocoran kecil (latte factor)
-    final small = monthTx.where((t) => t.isExpense && t.amount <= 30000).toList();
+    final small = monthTx.where((t) => t.isSpending && t.amount <= 30000).toList();
     final smallSum = small.fold<int>(0, (a, t) => a + t.amount);
     if (small.length >= 8 && monthExpense > 0 && smallSum / monthExpense > 0.12) {
       out.add(Advice('leak', 'Bocor halus: ${rpShort(smallSum)}',
@@ -377,8 +403,8 @@ class Insights {
     }
 
     // 5. Pola akhir pekan
-    final weekend = monthTx.where((t) => t.isExpense && t.occurredAt.weekday >= 6);
-    final weekday = monthTx.where((t) => t.isExpense && t.occurredAt.weekday < 6);
+    final weekend = monthTx.where((t) => t.isSpending && t.occurredAt.weekday >= 6);
+    final weekday = monthTx.where((t) => t.isSpending && t.occurredAt.weekday < 6);
     final wkDays = _countDays(6), wdDays = _countDays(1);
     if (wkDays >= 2 && wdDays >= 4) {
       final we = weekend.fold<int>(0, (a, t) => a + t.amount) / wkDays;

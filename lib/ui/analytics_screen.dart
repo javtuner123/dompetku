@@ -60,6 +60,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     rate >= 0 ? C.text : C.coral)),
           ]),
         ),
+        if (Insights.loanNote(mTx) case final note?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+            child: Text(note, style: T.body(13, color: C.muted)),
+          ),
 
         // 1. Tren 6 bulan
         const SectionTitle('Tren 6 bulan'),

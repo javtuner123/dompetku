@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/icons.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../state/app_state.dart';
 
 export '../core/icons.dart';
 
@@ -230,6 +232,10 @@ class TxTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cat = t.cat;
+    // Sumber atau tujuan uangnya: Tunai, BCA, Krom, ...
+    final account = t.accountId == null
+        ? null
+        : context.select<AppState, String>((st) => st.accountName(t.accountId));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -246,7 +252,13 @@ class TxTile extends StatelessWidget {
                   style: T.body(15, weight: FontWeight.w600)),
               const SizedBox(height: 2),
               Text(
-                  '${cat.name} · ${showDate ? '${t.occurredAt.day}/${t.occurredAt.month} ' : ''}${timeLabel(t.occurredAt)}',
+                  [
+                    cat.name,
+                    ?account,
+                    '${showDate ? '${t.occurredAt.day}/${t.occurredAt.month} ' : ''}${timeLabel(t.occurredAt)}',
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: T.label(12)),
             ]),
           ),

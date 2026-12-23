@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../services/history_search.dart';
+import '../data/models.dart';
+import '../services/insights.dart';
 import '../state/app_state.dart';
 import 'accounts.dart' show AccountField;
 import 'add_sheet.dart';
@@ -76,11 +78,7 @@ class _SearchScreenState extends State<SearchScreen> {
       kind: _kind,
       accountId: _account,
     );
-    var inn = 0, out = 0;
-    for (final e in found) {
-      final t = e.txn;
-      if (t != null) t.isExpense ? out += t.amount : inn += t.amount;
-    }
+    final hits = [for (final e in found) ?e.txn];
     return Scaffold(
       backgroundColor: C.bg,
       body: SafeArea(
@@ -121,7 +119,7 @@ class _SearchScreenState extends State<SearchScreen> {
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
               itemCount: found.length + 1,
               itemBuilder: (context, i) {
-                if (i == 0) return _filters(st, found.length, inn, out);
+                if (i == 0) return _filters(st, found.length, hits);
                 final e = found[i - 1];
                 final first = i == 1 || !sameDay(found[i - 2].at, e.at);
                 return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -143,7 +141,10 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _filters(AppState st, int count, int inn, int out) {
+  Widget _filters(AppState st, int count, List<Txn> hits) {
+    final inn = Insights.sumOf(hits, TxType.income);
+    final out = Insights.sumOf(hits, TxType.expense);
+    final loanNote = Insights.loanNote(hits);
     final filtered =
         _text.text.trim().isNotEmpty || _account != null || _kind != SearchKind.all;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -177,6 +178,8 @@ class _SearchScreenState extends State<SearchScreen> {
         Text('$count catatan', style: T.body(15, weight: FontWeight.w600)),
         if (out > 0) Text('Keluar ${rp(out)}', style: T.body(13.5, color: C.muted)),
         if (inn > 0) Text('Masuk ${rp(inn)}', style: T.body(13.5, color: C.muted)),
+        if (loanNote != null)
+          Text(loanNote, style: T.body(13.5, color: C.muted)),
       ],
     ]);
   }
