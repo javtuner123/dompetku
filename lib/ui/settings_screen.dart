@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../data/debts.dart';
 import '../services/widget_service.dart';
 import '../state/app_state.dart';
 import 'components.dart';
@@ -298,6 +299,8 @@ class _AccountCard extends StatelessWidget {
     final st = context.read<AppState>();
     final warn = st.pending > 0
         ? '\n\nPerhatian: ada ${st.pending} catatan yang belum terkirim ke cloud. Jika HP sedang offline, catatan itu akan hilang.'
+        : st.debtsLocal && st.debts.length > Debt.profileMax
+        ? '\n\nPerhatian: sebagian riwayat utang piutang belum tersimpan di cloud dan akan hilang. Jalankan ulang supabase/schema.sql di Supabase dulu.'
         : st.transfersLocal && st.transfers.isNotEmpty
         ? '\n\nPerhatian: riwayat pindah saldo belum tersimpan di cloud dan akan hilang. Saldo rekeningmu tetap aman.'
         : '';

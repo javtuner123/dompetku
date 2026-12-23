@@ -278,6 +278,30 @@ void main() {
     expect(debtTotals(all, DebtKind.piutang), (total: 50000, paid: 0, remaining: 50000));
   });
 
+  test('baris database dan server bolak-balik tanpa berubah', () {
+    final d = Debt(id: 'x', person: 'Andi', kind: DebtKind.piutang, amount: 50000,
+        manualPaid: 10000, payCount: 2, note: 'Bensin', date: DateTime(2026, 12, 5));
+    final row = d.toDb(DateTime(2026, 12, 6, 10));
+    final remote = Debt.rowToRemote(row);
+    expect(remote.containsKey('synced'), false);
+    expect(remote['deleted'], false);
+    final back = Debt.rowFromRemote(Map<String, dynamic>.from(remote));
+    expect(back, {...row, 'synced': 1});
+    expect(Debt.fromDb(back).toJson(), d.toJson());
+  });
+
+  test('salinan profil mendahulukan yang belum lunas', () {
+    final all = [
+      for (var i = 0; i < 100; i++)
+        Debt(id: '$i', person: 'A', kind: DebtKind.utang, amount: 1000,
+            manualPaid: i < 90 ? 1000 : 0, date: DateTime(2026, 1, 1).add(Duration(days: i))),
+    ];
+    final p = debtsForProfile(all);
+    expect(p.length, Debt.profileMax);
+    expect(p.take(10).every((d) => !d.settled), true);
+    expect(p[10].id, '89');
+  });
+
   test('saldo per hari = saldo kemarin + masuk − keluar', () {
     Txn tx(String id, int a, DateTime at, TxType t) =>
         Txn(id: id, type: t, amount: a, category: 'makan', occurredAt: at, updatedAt: at);

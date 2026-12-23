@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'debts.dart';
 import 'models.dart';
 import 'transfers.dart';
 
@@ -17,7 +18,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'dompetku.db'),
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         // WAL: aman dibaca/ditulis dari app & isolate widget bersamaan.
         await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -41,6 +42,7 @@ class LocalDb {
         );
         await _createAccounts(db);
         await _createTransfers(db);
+        await _createDebts(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) {
@@ -56,6 +58,7 @@ class LocalDb {
           );
         }
         if (from < 4) await _createTransfers(db);
+        if (from < 5) await _createDebts(db);
       },
     );
   }
@@ -85,6 +88,121 @@ class LocalDb {
           deleted INTEGER NOT NULL DEFAULT 0,
           synced INTEGER NOT NULL DEFAULT 0
         )''');
+
+  static Future<void> _createDebts(Database db) => db.execute('''
+        CREATE TABLE IF NOT EXISTS debts(
+          id TEXT PRIMARY KEY,
+          person TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          manual_paid INTEGER NOT NULL DEFAULT 0,
+          pay_count INTEGER NOT NULL DEFAULT 0,
+          note TEXT NOT NULL DEFAULT '',
+          date TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0,
+          synced INTEGER NOT NULL DEFAULT 0
+        )''');
+
+  // ---------- Utang & piutang ----------
+
+  Future<List<Debt>> debts() async {
+    final rows = await (await db).query(
+      'debts',
+      where: 'deleted = 0',
+      orderBy: 'date, updated_at',
+    );
+    return rows.map(Debt.fromDb).toList();
+  }
+
+  /// Simpan utang beserta transaksinya: semuanya atau tidak sama sekali.
+  Future<void> saveDebts(List<Debt> list, [List<Txn> txns = const []]) async {
+    final now = DateTime.now();
+    final batch = (await db).batch();
+    for (final t in txns) {
+      batch.insert(
+        'transactions',
+        t.toDb(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    for (final d in list) {
+      batch.insert(
+        'debts',
+        d.toDb(now),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Hapus catatan utang; [txnId] = transaksi asalnya yang ikut dihapus.
+  Future<void> removeDebt(String id, {String? txnId}) async {
+    final gone = {
+      'deleted': 1,
+      'synced': 0,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    };
+    final batch = (await db).batch();
+    batch.update('debts', gone, where: 'id = ?', whereArgs: [id]);
+    if (txnId != null) {
+      batch.update('transactions', gone, where: 'id = ?', whereArgs: [txnId]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Pindahkan catatan dari penyimpanan lama (pengaturan/profil akun). Yang
+  /// sudah ada atau sudah dihapus tidak disentuh. Waktunya dibuat paling tua
+  /// supaya perubahan dari HP lain selalu menang.
+  Future<void> importDebts(List<Debt> old) async {
+    if (old.isEmpty) return;
+    final batch = (await db).batch();
+    for (final d in old) {
+      batch.insert(
+        'debts',
+        d.toDb(DateTime.fromMillisecondsSinceEpoch(1)),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Map<String, Object?>>> unsyncedDebts() async =>
+      (await db).query('debts', where: 'synced = 0');
+
+  /// Tandai terkirim, kecuali yang berubah lagi selagi dikirim.
+  Future<void> markDebtsSynced(List<Map<String, Object?>> rows) async {
+    final batch = (await db).batch();
+    for (final r in rows) {
+      batch.update(
+        'debts',
+        {'synced': 1},
+        where: 'id = ? AND updated_at = ?',
+        whereArgs: [r['id'], r['updated_at']],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> mergeRemoteDebts(List<Map<String, Object?>> remote) async {
+    final d = await db;
+    for (final r in remote) {
+      final local = await d.query(
+        'debts',
+        columns: ['updated_at'],
+        where: 'id = ?',
+        whereArgs: [r['id']],
+      );
+      if (local.isEmpty ||
+          (r['updated_at'] as int) > (local.first['updated_at'] as int)) {
+        await d.insert(
+          'debts',
+          r,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    }
+  }
 
   // ---------- Pindah saldo ----------
 
@@ -339,12 +457,15 @@ class LocalDb {
     await d.delete('transactions');
     await d.delete('accounts');
     await d.delete('transfers');
+    await d.delete('debts');
   }
 
-  Future<int> pendingCount() async {
+  /// [debts]: ikut hitung utang piutang (hanya bila server punya tabelnya).
+  Future<int> pendingCount({bool debts = false}) async {
     final r = await (await db).rawQuery(
       'SELECT (SELECT COUNT(*) FROM transactions WHERE synced = 0) + '
-      '(SELECT COUNT(*) FROM accounts WHERE synced = 0) AS n',
+      '(SELECT COUNT(*) FROM accounts WHERE synced = 0)'
+      '${debts ? ' + (SELECT COUNT(*) FROM debts WHERE synced = 0)' : ''} AS n',
     );
     return (r.first['n'] as int?) ?? 0;
   }
@@ -354,6 +475,7 @@ class LocalDb {
     await d.update('transactions', {'synced': 0});
     await d.update('accounts', {'synced': 0});
     await d.update('transfers', {'synced': 0});
+    await d.update('debts', {'synced': 0});
   }
 
   Future<void> markSynced(Iterable<String> ids) async {

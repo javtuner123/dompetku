@@ -6,6 +6,7 @@ import 'package:supabase/supabase.dart';
 import '../core/env.dart';
 import 'db.dart';
 import 'models.dart';
+import 'debts.dart';
 import 'settings_store.dart';
 import 'transfers.dart';
 
@@ -374,6 +375,46 @@ class SyncService {
     }
   }
 
+  /// Sinkron utang piutang. Tarik dulu baru kirim, supaya catatan lama yang
+  /// baru dipindah dari HP ini tidak menimpa perubahan dari HP lain.
+  static Future<void> _syncDebts(SupabaseClient c, String userId) async {
+    final legacy = await SettingsStore.legacyDebts();
+    await LocalDb.instance.importDebts(legacy);
+    try {
+      while (true) {
+        final since = await SettingsStore.lastPullDebts();
+        var q = c.from('debts').select();
+        if (since != null) q = q.gt('synced_at', since);
+        final rows = await q.order('synced_at').limit(1000);
+        if (rows.isEmpty) break;
+        await LocalDb.instance.mergeRemoteDebts(
+          rows.map((r) => Debt.rowFromRemote(r)).toList(),
+        );
+        await SettingsStore.setLastPullDebts(
+          DateTime.parse(
+            rows.last['synced_at'] as String,
+          ).toUtc().toIso8601String(),
+        );
+        if (rows.length < 1000) break;
+      }
+      final pending = await LocalDb.instance.unsyncedDebts();
+      for (var i = 0; i < pending.length; i += 500) {
+        final chunk = pending.skip(i).take(500).toList();
+        await c.from('debts').upsert([
+          for (final r in chunk) {...Debt.rowToRemote(r), 'user_id': userId},
+        ]);
+        await LocalDb.instance.markDebtsSynced(chunk);
+      }
+      await SettingsStore.setDebtsInCloud(true);
+      if (legacy.isNotEmpty) await SettingsStore.clearLegacyDebts();
+    } on PostgrestException catch (e) {
+      // Ditolak server: catatannya tetap di HP dan dicoba lagi nanti, jangan
+      // sampai menahan transaksi lain.
+      debugPrint('sinkron debts: ${e.code} ${e.message}');
+      if (_isMissingSchema(e)) await SettingsStore.setDebtsInCloud(false);
+    }
+  }
+
   /// Sinkron riwayat pindah saldo. Bila tabelnya belum ada di server,
   /// catatannya tetap di HP dan dikirim begitu schema.sql dijalankan ulang.
   static Future<void> _syncTransfers(SupabaseClient c, String userId) async {
@@ -423,7 +464,10 @@ class SyncService {
       final userId = auth.user?.id;
       if (userId == null) return SyncResult.notLoggedIn;
 
-      // 0) Profil (budget, nama, dll.)
+      // 0) Utang piutang (sebelum profil: salinan lamanya ada di sana)
+      await _syncDebts(c, userId);
+
+      // 0a) Profil (budget, nama, dll.)
       if (await SettingsStore.profileDirty()) {
         final s = await SettingsStore.load();
         await c.auth.updateUser(

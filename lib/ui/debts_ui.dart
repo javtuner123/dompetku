@@ -117,6 +117,14 @@ class _DebtsScreenState extends State<DebtsScreen> {
             const SizedBox(height: 12),
             if (st.debts.isNotEmpty) ...[
               _recap(st.debts),
+              if (st.debtsLocal) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Supaya semua riwayatnya tersimpan di cloud, jalankan ulang '
+                  'supabase/schema.sql di Supabase.',
+                  style: T.body(13.5, color: C.peach),
+                ),
+              ],
               const SizedBox(height: 20),
             ],
             SizedBox(
@@ -595,10 +603,6 @@ Future<bool> showDebtEditor(
   final v = _digits(value.text);
   final nt = note.text.trim();
   if (ok != true || n.isEmpty || v <= 0 || v > 1000000000000) return false;
-  if (!pay && st.debts.length >= Debt.maxItems) {
-    m?.showSnackBar(const SnackBar(content: Text(_full)));
-    return false; // form catat tetap terbuka, tulisannya tidak hilang
-  }
   final into = await _realAccount(st, acc);
   final msg = pay
       ? await payDebtIntent(st, k, n, v, accountId: into, at: at)
@@ -607,13 +611,10 @@ Future<bool> showDebtEditor(
   return true;
 }
 
-const _full = 'Belum tersimpan: daftar penuh (${Debt.maxItems} catatan). '
-    'Hapus catatan lunas yang tidak diperlukan dulu.';
-
 /// Simpan utang/piutang baru; kembalikan pesan untuk pengguna.
 Future<String> saveDebtIntent(AppState st, DebtKind k, String person, int amount,
     {String note = '', String? accountId, DateTime? at}) async {
-  final ok = await st.saveDebt(
+  await st.saveDebt(
     Debt(
       id: const Uuid().v4(),
       person: person,
@@ -625,7 +626,6 @@ Future<String> saveDebtIntent(AppState st, DebtKind k, String person, int amount
     accountId: accountId,
     at: at,
   );
-  if (!ok) return _full;
   final acc = st.accountById(accountId);
   return k == DebtKind.utang
       ? 'Tercatat: utang ke $person ${rp(amount)}'

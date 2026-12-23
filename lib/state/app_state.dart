@@ -370,7 +370,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
     settings = await SettingsStore.load();
-    pending = await LocalDb.instance.pendingCount();
+    await LocalDb.instance.importDebts(settings.debts);
+    debtRows = await LocalDb.instance.debts();
+    final cloudDebts = await SettingsStore.debtsInCloud();
+    debtsLocal = cloudDebts == false;
+    pending = await LocalDb.instance.pendingCount(debts: cloudDebts == true);
     _recompute();
     // Statistik untuk teman (tanpa nominal), dibatasi tiap 3 jam.
     if (requiresLogin) {
@@ -446,7 +450,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Dipanggil saat app ke background.
   Future<void> onPaused() async {
-    if (requiresLogin && await LocalDb.instance.pendingCount() > 0) {
+    if (requiresLogin &&
+        await LocalDb.instance.pendingCount(
+              debts: await SettingsStore.debtsInCloud() == true,
+            ) >
+            0) {
       await WidgetService.scheduleSyncWhenOnline();
     }
   }
@@ -757,74 +765,73 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
   // ---------- Utang & piutang ----------
+
+  /// Isi tabel utang piutang, tanpa transaksinya (lihat [debts]).
+  List<Debt> debtRows = const [];
+
+  /// Server belum punya tabel debts: hanya sebagian yang tersimpan di cloud.
+  bool debtsLocal = false;
   List<Debt> _debtsFor = const [];
   List<Txn> _debtTxns = const [];
   List<Debt> _debts = const [];
 
   /// Utang & piutang beserta transaksi pembayarannya.
   List<Debt> get debts {
-    if (!identical(_debtsFor, settings.debts) || !identical(_debtTxns, txns)) {
-      _debtsFor = settings.debts;
+    if (!identical(_debtsFor, debtRows) || !identical(_debtTxns, txns)) {
+      _debtsFor = debtRows;
       _debtTxns = txns;
-      _debts = attachDebtPayments(settings.debts, txns);
+      _debts = attachDebtPayments(debtRows, txns);
     }
     return _debts;
   }
 
+  /// Muat ulang & kirim; salin ke profil akun bila server belum punya tabelnya.
+  Future<void> _debtsChanged() async {
+    if (await SettingsStore.debtsInCloud() != true) {
+      final all = attachDebtPayments(
+        await LocalDb.instance.debts(),
+        await LocalDb.instance.all(),
+      );
+      settings = settings.copyWith(debts: debtsForProfile(all));
+      await SettingsStore.save(settings);
+    }
+    await _afterChange();
+  }
+
   /// Dengan [accountId], saldo rekening itu ikut berubah: bertambah bila aku
   /// yang berutang, berkurang bila orang yang berutang.
-  Future<bool> saveDebt(Debt d, {String? accountId, DateTime? at}) async {
-    final list = [...settings.debts];
-    final i = list.indexWhere((x) => x.id == d.id);
-    if (i >= 0) {
-      list[i] = d;
-    } else {
-      // Riwayat yang sudah lunas tidak pernah dibuang diam-diam.
-      if (list.length >= Debt.maxItems) return false;
-      list.add(d);
-    }
+  Future<void> saveDebt(Debt d, {String? accountId, DateTime? at}) async {
     final acc = accountById(accountId);
-    if (acc != null) {
-      await LocalDb.instance.upsert(
-        buildDebtOrigin(d, acc.id, at ?? DateTime.now()),
-      );
-    }
-    await updateSettings(settings.copyWith(debts: list));
-    if (acc != null) await _afterChange();
-    return true;
+    await LocalDb.instance.saveDebts([d], [
+      if (acc != null) buildDebtOrigin(d, acc.id, at ?? DateTime.now()),
+    ]);
+    await _debtsChanged();
   }
 
   /// [undoBalance]: hapus juga transaksi asalnya, jadi saldonya kembali.
   Future<void> deleteDebt(Debt d, {bool undoBalance = false}) async {
-    final undo = undoBalance && d.origin != null;
-    if (undo) await LocalDb.instance.softDelete(d.origin!.id);
-    await updateSettings(settings.copyWith(
-        debts: settings.debts.where((x) => x.id != d.id).toList()));
-    if (undo) await _afterChange();
+    await LocalDb.instance.removeDebt(
+      d.id,
+      txnId: undoBalance ? d.origin?.id : null,
+    );
+    await _debtsChanged();
   }
-
-  Future<void> deletePersonDebts(String person, DebtKind kind) => updateSettings(
-      settings.copyWith(
-          debts: settings.debts
-              .where((d) => !(d.kind == kind && Debt.key(d.person) == Debt.key(person)))
-              .toList()));
 
   /// Catat pembayaran/cicilan; kembalikan jumlah yang benar-benar terpakai.
   /// Dengan [accountId], saldo rekening itu ikut berubah.
   Future<int> payDebt(String person, DebtKind kind, int amount,
       {String? accountId, DateTime? at}) async {
-    final r = buildDebtPayment(debts, person, kind, amount,
+    final before = debts;
+    final r = buildDebtPayment(before, person, kind, amount,
         accountId: accountById(accountId)?.id,
         at: at ?? DateTime.now(),
         usedIds: {for (final t in txns) t.id});
     if (r.used == 0) return 0;
-    // Transaksi dulu: bila terhenti di tengah, tidak ada utang yang tampak
-    // lunas tanpa saldo berkurang.
-    for (final t in r.txns) {
-      await LocalDb.instance.upsert(t);
-    }
-    await updateSettings(settings.copyWith(debts: r.debts));
-    if (r.txns.isNotEmpty) await _afterChange();
+    await LocalDb.instance.saveDebts([
+      for (final (i, d) in r.debts.indexed)
+        if (!identical(d, before[i])) d,
+    ], r.txns);
+    await _debtsChanged();
     return r.used;
   }
 

@@ -8,7 +8,9 @@ import 'models.dart';
 enum DebtKind { utang, piutang }
 
 class Debt {
-  static const maxItems = 60;
+  /// Banyaknya catatan yang ikut disalin ke profil akun selama server belum
+  /// punya tabel debts. Di HP sendiri tidak ada batasnya.
+  static const profileMax = 60;
   static const maxPayments = 500;
 
   final String id;
@@ -85,7 +87,7 @@ class Debt {
         'pd': manualPaid,
         if (payCount > 0) 'pc': payCount,
         'n': note,
-        'd': '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+        'd': _ymd(date),
       };
 
   static Debt? fromJson(Object? o) {
@@ -107,11 +109,65 @@ class Debt {
   }
 
   static List<Debt> listFromJson(Object? o) => o is List
-      ? o.map(fromJson).whereType<Debt>().take(maxItems).toList()
+      ? o.map(fromJson).whereType<Debt>().take(profileMax).toList()
       : const [];
+
+  static String _ymd(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Map<String, Object?> toDb(DateTime updatedAt) => {
+        'id': id,
+        'person': person,
+        'kind': kind.name,
+        'amount': amount,
+        'manual_paid': manualPaid,
+        'pay_count': payCount,
+        'note': note,
+        'date': _ymd(date),
+        'updated_at': updatedAt.millisecondsSinceEpoch,
+        'deleted': 0,
+        'synced': 0,
+      };
+
+  factory Debt.fromDb(Map<String, Object?> m) => Debt(
+        id: m['id'] as String,
+        person: m['person'] as String,
+        kind: m['kind'] == 'piutang' ? DebtKind.piutang : DebtKind.utang,
+        amount: m['amount'] as int,
+        manualPaid: m['manual_paid'] as int,
+        payCount: min(m['pay_count'] as int, maxPayments),
+        note: m['note'] as String,
+        date: DateTime.parse(m['date'] as String),
+      );
+
+  /// Baris database HP <-> baris server.
+  static Map<String, Object?> rowToRemote(Map<String, Object?> m) => {
+        ...m,
+        'updated_at': DateTime.fromMillisecondsSinceEpoch(m['updated_at'] as int)
+            .toUtc()
+            .toIso8601String(),
+        'deleted': m['deleted'] == 1,
+      }..remove('synced');
+
+  static Map<String, Object?> rowFromRemote(Map<String, dynamic> m) => {
+        for (final k in const ['id', 'person', 'kind', 'note', 'date']) k: m[k] as String,
+        for (final k in const ['amount', 'manual_paid', 'pay_count'])
+          k: (m[k] as num).toInt(),
+        'updated_at': DateTime.parse(m['updated_at'] as String).millisecondsSinceEpoch,
+        'deleted': m['deleted'] == true ? 1 : 0,
+        'synced': 1,
+      };
 
   static String key(String person) => person.trim().toLowerCase();
 }
+
+/// Yang disalin ke profil akun: belum lunas dulu, lalu yang terbaru.
+List<Debt> debtsForProfile(List<Debt> all) => ([...all]
+      ..sort((a, b) => a.settled != b.settled
+          ? (a.settled ? 1 : -1)
+          : b.date.compareTo(a.date)))
+    .take(Debt.profileMax)
+    .toList();
 
 /// Ringkasan per orang.
 class DebtPerson {

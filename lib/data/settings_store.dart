@@ -18,7 +18,10 @@ class AppSettings {
   final bool widgetPrivacy; // sembunyikan nominal di shortcut home screen
   final List<Goal> goals; // target tabungan
   final List<Obligation> obligations; // cicilan & kewajiban
-  final List<Debt> debts; // utang & piutang
+
+  /// Penyimpanan lama utang & piutang. Sekarang di tabel debts; ini hanya
+  /// salinan untuk profil akun selama server belum punya tabelnya.
+  final List<Debt> debts;
 
   // ---- Gaji otomatis ----
   final bool salaryAuto;
@@ -386,6 +389,27 @@ class SettingsStore {
   static Future<void> setTransfersLocal(bool v) async =>
       (await _prefs()).setBool('transfers_local', v);
 
+  /// Server punya tabel utang piutang? null = belum pernah dicek.
+  static Future<bool?> debtsInCloud() async =>
+      (await _prefs()).getBool('debts_cloud');
+  static Future<void> setDebtsInCloud(bool v) async =>
+      (await _prefs()).setBool('debts_cloud', v);
+
+  static Future<String?> lastPullDebts() async =>
+      (await _prefs()).getString('last_pull_debt');
+  static Future<void> setLastPullDebts(String t) async =>
+      (await _prefs()).setString('last_pull_debt', t);
+
+  static Future<List<Debt>> legacyDebts() async =>
+      _debts((await _prefs()).getString('debts'));
+
+  /// Semua sudah di tabel server: kosongkan salinan di profil akun.
+  static Future<void> clearLegacyDebts() async {
+    final p = await _prefs();
+    await p.remove('debts');
+    await p.setBool('profile_dirty', true);
+  }
+
   static Future<String?> lastPullTransfers() async =>
       (await _prefs()).getString('last_pull_tr');
   static Future<void> setLastPullTransfers(String t) async =>
@@ -409,6 +433,7 @@ class SettingsStore {
     await p.remove('sb_last_pull');
     await p.remove('last_pull_acc');
     await p.remove('last_pull_tr');
+    await p.remove('last_pull_debt');
   }
 
   static Future<void> setLastPull(DateTime t) async =>
@@ -424,7 +449,7 @@ class SettingsStore {
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
-      'last_reconcile', 'last_pull_acc', 'last_pull_tr', 'transfers_local', 'server_outdated', 'default_account',
+      'last_reconcile', 'last_pull_acc', 'last_pull_tr', 'transfers_local', 'last_pull_debt', 'debts_cloud', 'server_outdated', 'default_account',
       'w_last_tx', 'w_last_tx_at', 'learned_words',
     ]) {
       await p.remove(k);
