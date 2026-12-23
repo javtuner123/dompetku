@@ -23,6 +23,8 @@ class AppIcons {
     'bonus': Icons.card_giftcard_rounded,
     'investasi': Icons.trending_up_rounded,
     'masuk_lain': Icons.payments_rounded,
+    'meminjamkan': Icons.handshake_rounded,
+    'terima_pinjaman': Icons.handshake_rounded,
     'bayar_utang': Icons.handshake_rounded,
     'piutang_kembali': Icons.handshake_rounded,
     // Rekening / kantong

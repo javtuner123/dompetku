@@ -167,6 +167,68 @@ void main() {
     }
   });
 
+  test('rekening di kalimat utang baru', () {
+    const acc = [('1', 'BCA'), ('2', 'GoPay'), ('3', 'Mama'), ('4', 'Krom')];
+    for (final (text, kind, person, id) in [
+      ('andi utang dengan saya 50.000 bca', DebtKind.piutang, 'Andi', '1'),
+      ('Andi utang ke saya 50 ribu dari BCA', DebtKind.piutang, 'Andi', '1'),
+      ('BCA Andi pinjam 50 ribu', DebtKind.piutang, 'Andi', '1'),
+      ('pinjemin Dodi 50rb pakai gopay', DebtKind.piutang, 'Dodi', '2'),
+      ('andi utang sama saya 50 ribu chrome', DebtKind.piutang, 'Andi', '4'),
+      ('saya utang ke Budi 50 ribu masuk ke BCA', DebtKind.utang, 'Budi', '1'),
+      ('aku pinjam ke Budi 50 ribu gopay', DebtKind.utang, 'Budi', '2'),
+      ('andi utang ke saya 50 ribu cash', DebtKind.piutang, 'Andi', '__tunai'),
+      ('andi utang ke saya 50 ribu', DebtKind.piutang, 'Andi', null),
+      ('utang mama 50 ribu', DebtKind.utang, 'Mama', null),
+      ('pinjam ke BCA 50 ribu', DebtKind.utang, 'Bca', null),
+    ]) {
+      final d = DebtParser.parseWithAccounts(text, acc)!;
+      expect(d.payment, false, reason: text);
+      expect(d.kind, kind, reason: text);
+      expect(d.person, person, reason: text);
+      expect(d.accountId, id, reason: text);
+      expect(d.amount, 50000, reason: text);
+      expect(d.noCash, false, reason: text);
+    }
+    expect(DebtParser.parseWithAccounts('ditalangin Bima makan 75rb', acc)!.noCash, true);
+  });
+
+  group('Utang baru lewat rekening', () {
+    final at = DateTime(2026, 12, 10, 9);
+    final bca = Account(id: 'bca', name: 'BCA', opening: 1000000, updatedAt: at);
+    Debt debt(DebtKind k) =>
+        Debt(id: 'd1', person: 'Andi', kind: k, amount: 50000, date: at);
+
+    test('orang berutang: saldo berkurang, kembali saat dibayar', () {
+      final o = buildDebtOrigin(debt(DebtKind.piutang), 'bca', at);
+      expect(o.type, TxType.expense);
+      expect(o.note, 'Dipinjam Andi');
+      expect(computeBalances([bca], [o])['bca'], 950000);
+      final list = attachDebtPayments([debt(DebtKind.piutang)], [o]);
+      expect(list.single.origin!.id, o.id);
+      expect(list.single.remaining, 50000);
+      final pay = buildDebtPayment(list, 'Andi', DebtKind.piutang, 50000,
+          accountId: 'bca', at: at);
+      expect(computeBalances([bca], [o, ...pay.txns])['bca'], 1000000);
+      expect(pay.debts.single.settled, true);
+    });
+
+    test('aku berutang: saldo bertambah', () {
+      final o = buildDebtOrigin(debt(DebtKind.utang), 'bca', at);
+      expect(o.type, TxType.income);
+      expect(computeBalances([bca], [o])['bca'], 1050000);
+    });
+
+    test('transaksi asal diubah atau dihapus', () {
+      final d = debt(DebtKind.piutang);
+      final o = buildDebtOrigin(d, 'bca', at);
+      expect(attachDebtPayments([d], [o.copyWith(amount: 70000)]).single.remaining, 70000);
+      final gone = attachDebtPayments([d], const []).single;
+      expect(gone.origin, isNull);
+      expect(gone.remaining, 50000);
+    });
+  });
+
   test('saldo per hari = saldo kemarin + masuk − keluar', () {
     Txn tx(String id, int a, DateTime at, TxType t) =>
         Txn(id: id, type: t, amount: a, category: 'makan', occurredAt: at, updatedAt: at);

@@ -42,6 +42,8 @@ const incomeCategories = [
 
 /// Dicatat oleh fitur Utang & piutang; tidak ditawarkan di form transaksi.
 const debtCategories = [
+  Category('meminjamkan', 'Meminjamkan', Hue.coral, TxType.expense),
+  Category('terima_pinjaman', 'Dapat pinjaman', Hue.mint, TxType.income),
   Category('bayar_utang', 'Bayar utang', Hue.coral, TxType.expense),
   Category('piutang_kembali', 'Piutang kembali', Hue.mint, TxType.income),
 ];

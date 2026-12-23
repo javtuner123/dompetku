@@ -41,7 +41,7 @@ Widget balanceChange(String name, int now, int change) => Padding(
         ),
         const SizedBox(width: 12),
         // Mengecil bila angkanya panjang atau huruf HP diperbesar.
-        Flexible(
+        Expanded(
           flex: 3,
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -267,7 +267,8 @@ Future<void> showVoiceExamples(BuildContext context) => showAppSheet<void>(
             'Bayar cicilan motor',
           ]),
           ('Utang', [
-            'Budi pinjam 100 ribu',
+            'Andi utang ke saya 50 ribu BCA',
+            'Aku pinjam ke Budi 100 ribu masuk GoPay',
             'Bayar utang ke Budi 50 ribu pakai BCA',
           ]),
           ('Salah ucap', ['Kopi 20 ribu eh bukan 25 ribu']),

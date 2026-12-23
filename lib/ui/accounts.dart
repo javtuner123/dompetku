@@ -116,14 +116,19 @@ class AccountField extends StatelessWidget {
   final String? selected;
   final String? noneLabel;
   final ValueChanged<String?> onChanged;
+
+  /// Tawarkan "Tunai (baru)": user menyebut cash, rekeningnya belum ada.
+  final bool newCash;
   const AccountField({
     super.key,
     required this.label,
     required this.selected,
     required this.onChanged,
     this.noneLabel,
+    this.newCash = false,
   });
 
+  static const _newCashLabel = 'Tunai (dibuatkan baru)';
   static const _none = '';
 
   Future<void> _pick(BuildContext context, AppState st) async {
@@ -152,6 +157,13 @@ class AccountField extends StatelessWidget {
           const SizedBox(height: 8),
           for (final a in st.accounts)
             row(c, a.id, AppIcons.of(a.icon), a.name, st.balances[a.id] ?? 0),
+          if (newCash)
+            row(
+              c,
+              AccountWords.newCashId,
+              AppIcons.of('cash'),
+              _newCashLabel,
+            ),
           if (noneLabel != null) row(c, _none, Icons.block_rounded, noneLabel!),
         ],
       ),
@@ -188,7 +200,10 @@ class AccountField extends StatelessWidget {
                       Text(label, style: T.label(12.5)),
                       const SizedBox(height: 2),
                       Text(
-                        a?.name ?? noneLabel ?? 'Pilih rekening',
+                        a?.name ??
+                            (newCash && selected == AccountWords.newCashId
+                                ? _newCashLabel
+                                : noneLabel ?? 'Pilih rekening'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: T.body(15.5, weight: FontWeight.w600),

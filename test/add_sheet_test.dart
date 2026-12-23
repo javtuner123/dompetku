@@ -1,4 +1,5 @@
 import 'package:dompetku/core/theme.dart';
+import 'package:dompetku/data/debts.dart';
 import 'package:dompetku/data/goals.dart';
 import 'package:dompetku/data/models.dart';
 import 'package:dompetku/data/obligations.dart';
@@ -220,5 +221,20 @@ void main() {
       }
       expect(t.takeException(), isNull);
     });
+  });
+
+  testWidgets('utang baru: rekening dan saldo sesudahnya terlihat', (t) async {
+    final st = state();
+    await open(t, st, (c) => showDebtEditor(c,
+        kind: DebtKind.piutang, person: 'Andi', amount: 50000,
+        accountId: 'bca', heard: 'andi utang dengan saya 50.000 bca'));
+    expect(find.text('Uangnya dari rekening'), findsOneWidget);
+    expect(find.text('Rp 950.000'), findsOneWidget);
+    expect(find.text('Simpan, Andi berutang ke aku'), findsOneWidget);
+    // Arahnya dibalik: uang masuk, saldo bertambah.
+    await t.tap(find.text('Aku berutang'));
+    await t.pumpAndSettle();
+    expect(find.text('Uangnya masuk ke rekening'), findsOneWidget);
+    expect(find.text('Rp 1.050.000'), findsOneWidget);
   });
 }

@@ -26,6 +26,10 @@ class Debt {
 
   /// Pembayaran lewat transaksi (diisi [attachDebtPayments], tidak disimpan).
   final List<Txn> payments;
+
+  /// Uang yang keluar/masuk rekening saat utang ini terjadi (diisi
+  /// [attachDebtPayments], tidak disimpan). null = saldo tidak diubah.
+  final Txn? origin;
   final String note;
   final DateTime date;
 
@@ -37,6 +41,7 @@ class Debt {
     this.manualPaid = 0,
     this.payCount = 0,
     this.payments = const [],
+    this.origin,
     this.note = '',
     required this.date,
   });
@@ -44,19 +49,30 @@ class Debt {
   static String paymentId(String debtId, int n) =>
       const Uuid().v5(Namespace.url.value, 'dompetku:debt:$debtId:$n');
 
+  static String originId(String debtId) =>
+      const Uuid().v5(Namespace.url.value, 'dompetku:debt:$debtId:asal');
+
   int get paid =>
       min(amount, manualPaid + payments.fold(0, (a, t) => a + t.amount));
   int get remaining => max(0, amount - paid);
   bool get settled => remaining == 0;
 
-  Debt copyWith({int? manualPaid, int? payCount, List<Txn>? payments}) => Debt(
+  Debt copyWith({
+    int? amount,
+    int? manualPaid,
+    int? payCount,
+    List<Txn>? payments,
+    Txn? origin,
+  }) =>
+      Debt(
         id: id,
         person: person,
         kind: kind,
-        amount: amount,
+        amount: amount ?? this.amount,
         manualPaid: manualPaid ?? this.manualPaid,
         payCount: payCount ?? this.payCount,
         payments: payments ?? this.payments,
+        origin: origin ?? this.origin,
         note: note,
         date: date,
       );
@@ -123,17 +139,44 @@ List<DebtPerson> groupDebts(List<Debt> all, DebtKind kind) {
   return out;
 }
 
-/// Lengkapi tiap utang dengan transaksi pembayarannya (terbaru di depan).
+TxType _originType(DebtKind k) =>
+    k == DebtKind.utang ? TxType.income : TxType.expense;
+
+/// Transaksi saat utang terjadi: aku berutang = uang masuk ke rekening,
+/// orang berutang = uang keluar dari rekening.
+Txn buildDebtOrigin(Debt d, String accountId, DateTime at) {
+  final mine = d.kind == DebtKind.utang;
+  final what = d.note.isEmpty ? '' : ': ${d.note}';
+  return Txn(
+    id: Debt.originId(d.id),
+    type: _originType(d.kind),
+    amount: d.amount,
+    category: mine ? 'terima_pinjaman' : 'meminjamkan',
+    note: '${mine ? 'Pinjam dari' : 'Dipinjam'} ${d.person}$what',
+    occurredAt: at,
+    updatedAt: DateTime.now(),
+    accountId: accountId,
+  );
+}
+
+/// Lengkapi tiap utang dengan transaksi asal dan pembayarannya (terbaru di
+/// depan). Bila nominal transaksi asalnya diubah, utangnya ikut.
 List<Debt> attachDebtPayments(List<Debt> all, List<Txn> txns) {
-  if (all.every((d) => d.payCount == 0)) return all;
+  if (all.isEmpty) return all;
   final byId = {for (final t in txns) t.id: t};
   return [
     for (final d in all)
-      d.payCount == 0
-          ? d
-          : d.copyWith(payments: [
-              for (var i = 0; i < d.payCount; i++) ?byId[Debt.paymentId(d.id, i)],
-            ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt))),
+      () {
+        final o = byId[Debt.originId(d.id)];
+        final origin = o?.type == _originType(d.kind) ? o : null;
+        return d.copyWith(
+          amount: origin?.amount,
+          origin: origin,
+          payments: [
+            for (var i = 0; i < d.payCount; i++) ?byId[Debt.paymentId(d.id, i)],
+          ]..sort((a, b) => b.occurredAt.compareTo(a.occurredAt)),
+        );
+      }(),
   ];
 }
 

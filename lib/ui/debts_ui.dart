@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -6,11 +8,13 @@ import 'package:uuid/uuid.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/debts.dart';
+import '../services/account_words.dart';
 import '../services/debt_parser.dart';
 import '../state/app_state.dart';
 import 'accounts.dart' show AccountField, RupiahFormatter;
 import 'add_sheet.dart' show showEditSheet;
 import 'components.dart';
+import 'voice_sheets.dart' show balanceChange;
 
 Color debtColor(DebtKind k) => k == DebtKind.utang ? C.coral : C.mint;
 
@@ -19,8 +23,45 @@ int _digits(String s) => int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
 String _dots(int v) => NumberFormat.decimalPattern('id_ID').format(v);
 
 const _keepBalance = 'Jangan ubah saldo';
-String _accountLabel(DebtKind k) =>
-    k == DebtKind.utang ? 'Bayar dari rekening' : 'Masuk ke rekening';
+String _accountLabel(DebtKind k, {bool pay = true}) => switch ((pay, k)) {
+      (true, DebtKind.utang) => 'Bayar dari rekening',
+      (true, DebtKind.piutang) => 'Masuk ke rekening',
+      (false, DebtKind.utang) => 'Uangnya masuk ke rekening',
+      (false, DebtKind.piutang) => 'Uangnya dari rekening',
+    };
+
+/// Uang masuk ke rekening? Aku berutang dan orang membayar = masuk.
+bool _incoming(DebtKind k, bool pay) => (k == DebtKind.utang) != pay;
+
+/// Saldo sebelum dan sesudah disimpan.
+List<Widget> _balanceHint(AppState st, String? acc, int change, {required bool pay}) {
+  final a = st.accountById(acc);
+  if (a == null && acc != AccountWords.newCashId) {
+    return [
+      if (st.accounts.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          pay
+              ? 'Hanya ditandai sudah dibayar, saldo tetap.'
+              : 'Saldo tetap. Cocok untuk utang lama yang uangnya sudah lewat.',
+          style: T.body(13, color: C.muted),
+        ),
+      ],
+    ];
+  }
+  if (change == 0) return const [];
+  final now = a == null ? 0 : st.balances[a.id] ?? 0;
+  return [
+    const SizedBox(height: 8),
+    balanceChange(a?.name ?? 'Tunai', now, change),
+    if (change < 0 && now + change < 0)
+      Text('Saldo ${a?.name ?? 'Tunai'} akan minus.', style: T.body(13, color: C.peach)),
+  ];
+}
+
+/// Buatkan rekening Tunai bila itu yang dipilih.
+Future<String?> _realAccount(AppState st, String? id) async =>
+    id == AccountWords.newCashId ? (await st.addAccount('Tunai', 'cash', 0)).id : id;
 
 /// Penjelasan langsung saat nominal pembayaran diketik.
 (String, Color) _payHint(int amount, int open) {
@@ -215,6 +256,49 @@ Future<void> showDebtPerson(BuildContext context, DebtPerson p) => showAppSheet(
       },
     );
 
+/// true = saldo dikembalikan, false = saldo tetap, null = tidak jadi.
+Future<bool?> _askUndo(BuildContext context, AppState st, Debt d) {
+  final o = d.origin!;
+  final acc = st.accountById(o.accountId);
+  Widget button(BuildContext c, String label, bool? value) => SizedBox(
+        width: double.infinity,
+        child: value == null
+            ? TextButton(onPressed: () => Navigator.pop(c), child: Text(label))
+            : OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: C.coral,
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: () => Navigator.pop(c, value),
+                child: Text(label, textAlign: TextAlign.center),
+              ),
+      );
+  return showAppSheet<bool>(
+    context,
+    (c) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Hapus catatan ${rp(d.amount)}?', style: T.display(21)),
+      const SizedBox(height: 6),
+      Text(
+        'Kembalikan saldo kalau ini salah catat. Biarkan saldo kalau uangnya '
+        'memang sudah berpindah, misalnya utangnya direlakan.',
+        style: T.body(14, color: C.muted),
+      ),
+      if (acc != null) ...[
+        const SizedBox(height: 14),
+        Text('Kalau saldo dikembalikan:', style: T.body(13.5, color: C.muted)),
+        balanceChange(acc.name, st.balances[acc.id] ?? 0,
+            o.isExpense ? o.amount : -o.amount),
+      ],
+      const SizedBox(height: 18),
+      button(c, 'Hapus dan kembalikan saldo', true),
+      const SizedBox(height: 8),
+      button(c, 'Hapus, saldo tetap', false),
+      const SizedBox(height: 4),
+      button(c, 'Batal', null),
+    ]),
+  );
+}
+
 Widget _debtRow(BuildContext c, AppState st, Debt d) {
   final mine = d.kind == DebtKind.utang;
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -225,7 +309,14 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(d.note.isEmpty ? (mine ? 'Pinjam uang' : 'Meminjamkan uang') : d.note,
               style: T.body(15, weight: FontWeight.w600)),
-          Text(_date(d.date), style: T.body(13, color: C.muted)),
+          Text(
+            [
+              _date(d.date),
+              if (d.origin != null)
+                '${mine ? 'masuk' : 'dari'} ${st.accountName(d.origin!.accountId)}',
+            ].join(', '),
+            style: T.body(13, color: C.muted),
+          ),
         ]),
       ),
       Text(rp(d.amount), style: T.body(15, weight: FontWeight.w600)),
@@ -233,13 +324,20 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
         tooltip: 'Hapus catatan',
         icon: Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
         onPressed: () async {
+          // Belum ada yang dibayar: mungkin salah catat, jadi saldonya bisa
+          // dikembalikan.
+          if (d.origin != null && d.paid == 0) {
+            final undo = await _askUndo(c, st, d);
+            if (undo != null) await st.deleteDebt(d, undoBalance: undo);
+            return;
+          }
           final ok = await confirmDelete(
             c,
             title: 'Hapus catatan ini?',
             body: '${rp(d.amount)}, ${_date(d.date)}.'
-                '${d.payments.isEmpty ? '' : ' Transaksi pembayarannya tetap ada di riwayat.'}',
+                '${d.payments.isEmpty && d.origin == null ? '' : ' Transaksinya tetap ada di riwayat dan saldo tidak berubah.'}',
           );
-          if (ok) await st.deleteDebt(d.id);
+          if (ok) await st.deleteDebt(d);
         },
       ),
     ]),
@@ -288,6 +386,8 @@ Future<bool> showDebtEditor(
   int? amount,
   bool payment = false,
   String? accountId,
+  bool noCash = false, // tidak ada uang yang masuk, mis. ditalangin
+  DateTime? at,
   String? heard, // kalimat asli dari suara/ketik, untuk ditampilkan
 }) async {
   final st = context.read<AppState>();
@@ -300,7 +400,11 @@ Future<bool> showDebtEditor(
   final corrected = match != null && match != person ? person : null;
   var k = payment ? resolvePaymentKind(st.debts, match ?? person, kind) : kind;
   var pay = payment;
-  String? acc = accountId ?? st.activeDefaultAccountId;
+  final newCash = accountId == AccountWords.newCashId && st.accounts.isNotEmpty;
+  String? acc = newCash
+      ? accountId
+      : st.accountById(accountId)?.id ??
+          (noCash ? null : st.activeDefaultAccountId);
   final name = TextEditingController(text: match ?? person);
   int remainingFor(String n, DebtKind kk) => groupDebts(st.debts, kk)
       .where((p) => Debt.key(p.name) == Debt.key(n))
@@ -341,6 +445,10 @@ Future<bool> showDebtEditor(
           if (heard != null) ...[
             const SizedBox(height: 4),
             Text('Kamu bilang: "$heard"', style: T.body(13.5, color: C.muted)),
+          ],
+          if (at != null && !sameDay(at, DateTime.now())) ...[
+            const SizedBox(height: 4),
+            Text('Dicatat untuk ${dayLabel(at)}', style: T.body(13.5, color: C.muted)),
           ],
           const SizedBox(height: 16),
           // Hasil suara bisa salah jenis; input manual selalu catatan baru.
@@ -401,13 +509,22 @@ Future<bool> showDebtEditor(
             else if (n.isNotEmpty)
               Text(_payHint(v, open).$1, style: T.body(13, color: _payHint(v, open).$2)),
             const SizedBox(height: 12),
-            AccountField(
-              label: _accountLabel(k),
-              selected: acc,
-              noneLabel: _keepBalance,
-              onChanged: (id) => set(() => acc = id),
-            ),
-          ] else
+          ],
+          AccountField(
+            label: _accountLabel(k, pay: pay),
+            selected: acc,
+            noneLabel: _keepBalance,
+            newCash: newCash,
+            onChanged: (id) => set(() => acc = id),
+          ),
+          ..._balanceHint(
+            st,
+            acc,
+            (pay ? min(v, open) : v) * (_incoming(k, pay) ? 1 : -1),
+            pay: pay,
+          ),
+          if (!pay) ...[
+            const SizedBox(height: 10),
             TextField(
               controller: note,
               maxLength: 60,
@@ -415,6 +532,7 @@ Future<bool> showDebtEditor(
               decoration: const InputDecoration(
                   labelText: 'Untuk apa (opsional)', counterText: ''),
             ),
+          ],
           const SizedBox(height: 18),
           PrimaryButton(
             switch ((pay, k)) {
@@ -433,34 +551,43 @@ Future<bool> showDebtEditor(
   final v = _digits(value.text);
   final nt = note.text.trim();
   if (ok != true || n.isEmpty || v <= 0 || v > 1000000000000) return false;
+  final into = await _realAccount(st, acc);
   final msg = pay
-      ? await payDebtIntent(st, k, n, v, accountId: acc)
-      : await saveDebtIntent(st, k, n, v, note: nt);
+      ? await payDebtIntent(st, k, n, v, accountId: into, at: at)
+      : await saveDebtIntent(st, k, n, v, note: nt, accountId: into, at: at);
   m?.showSnackBar(SnackBar(content: Text(msg)));
   return true;
 }
 
 /// Simpan utang/piutang baru; kembalikan pesan untuk pengguna.
 Future<String> saveDebtIntent(AppState st, DebtKind k, String person, int amount,
-    {String note = ''}) async {
-  final ok = await st.saveDebt(Debt(
-    id: const Uuid().v4(),
-    person: person,
-    kind: k,
-    amount: amount,
-    note: note,
-    date: DateTime.now(),
-  ));
+    {String note = '', String? accountId, DateTime? at}) async {
+  final ok = await st.saveDebt(
+    Debt(
+      id: const Uuid().v4(),
+      person: person,
+      kind: k,
+      amount: amount,
+      note: note,
+      date: at ?? DateTime.now(),
+    ),
+    accountId: accountId,
+    at: at,
+  );
   if (!ok) return 'Daftar penuh (${Debt.maxItems}). Hapus catatan yang sudah lunas dulu.';
+  final acc = st.accountById(accountId);
   return k == DebtKind.utang
       ? 'Tercatat: utang ke $person ${rp(amount)}'
-      : 'Tercatat: $person berutang ${rp(amount)}';
+          '${acc == null ? '' : ', masuk ke ${acc.name}'}'
+      : 'Tercatat: $person berutang ${rp(amount)}'
+          '${acc == null ? '' : ', dari ${acc.name}'}';
 }
 
 /// Catat pembayaran; kembalikan pesan untuk pengguna.
 Future<String> payDebtIntent(AppState st, DebtKind k, String person, int amount,
-    {String? accountId}) async {
-  final used = await st.payDebt(person, k, amount, accountId: accountId);
+    {String? accountId, DateTime? at}) async {
+  final used =
+      await st.payDebt(person, k, amount, accountId: accountId, at: at);
   if (used == 0) {
     return k == DebtKind.utang
         ? 'Tidak ada utang ke $person yang belum lunas.'
@@ -513,6 +640,8 @@ Future<void> showDebtPay(BuildContext context, DebtPerson p) async {
           noneLabel: _keepBalance,
           onChanged: (id) => set(() => acc = id),
         ),
+        ..._balanceHint(st, acc,
+            min(v, p.remaining) * (_incoming(p.kind, true) ? 1 : -1), pay: true),
         const SizedBox(height: 18),
         PrimaryButton('Simpan pembayaran', v <= 0 ? null : () => Navigator.pop(c, true)),
       ]);

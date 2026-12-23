@@ -8,9 +8,15 @@ class DebtIntent {
   final String person; // bisa kosong bila nama tidak tertangkap
   final int? amount;
   final bool payment; // pembayaran / pengembalian, bukan utang baru
-  final String? accountId; // rekening yang disebut, mis. "pakai BCA"
+
+  /// Rekening yang disebut, mis. "pakai BCA". Bisa [AccountWords.newCashId]
+  /// bila menyebut tunai tetapi belum ada rekeningnya.
+  final String? accountId;
+
+  /// Tidak ada uang yang masuk ke rekening ("ditalangin makan", "ngebon").
+  final bool noCash;
   const DebtIntent(this.kind, this.person, this.amount,
-      {this.payment = false, this.accountId});
+      {this.payment = false, this.accountId, this.noCash = false});
 
   String get label {
     final who = person.isEmpty ? '(nama belum terbaca)' : person;
@@ -234,20 +240,35 @@ class DebtParser {
     return false;
   }
 
-  /// Seperti [parse], dan mengenali rekening pada pembayaran:
-  /// "bayar utang ke Budi 50rb pakai BCA".
+  static final _using = RegExp(r'\b(?:pakai|pake|pakek|pk|via|lewat)\b');
+  static final _credit = RegExp(r'\b(?:ditalang\w*|ngebon|nunggak)\b');
+
+  /// Seperti [parse], dan mengenali rekeningnya:
+  /// "Andi utang ke saya 50rb BCA", "bayar utang ke Budi 50rb pakai BCA".
   static DebtIntent? parseWithAccounts(
       String input, List<(String, String)> accounts) {
     final d = parse(input);
-    if (d == null || !d.payment) return d;
+    if (d == null) return null;
     final text = SpokenText.normalize(input.trim());
-    final acc = AccountWords.pick(text, accounts);
-    if (acc == null) return d;
+    final noCash = !d.payment &&
+        d.kind == DebtKind.utang &&
+        _credit.hasMatch(text.toLowerCase());
+    DebtIntent use(DebtIntent x, [String? id]) =>
+        DebtIntent(x.kind, x.person, x.amount ?? d.amount,
+            payment: x.payment, accountId: id, noCash: noCash);
+    final acc = AccountWords.pick(text, AccountWords.withCash(accounts));
+    if (acc == null) return use(d);
     // Baca ulang tanpa nama rekening supaya "BCA" tidak dikira nama orang.
     final rest = parse(text.replaceRange(acc.start, acc.end, ' '));
-    if (rest == null || !rest.payment || rest.person.isEmpty) return d;
-    return DebtIntent(rest.kind, rest.person, rest.amount ?? d.amount,
-        payment: true, accountId: acc.id);
+    if (rest == null || rest.payment != d.payment) return use(d);
+    // Tanpa kata itu tidak ada nama lagi: berarti dia pihaknya, bukan
+    // rekeningnya ("pinjam ke BCA 1 juta", "utang mama" dan ada kantong Mama).
+    if (rest.person.isEmpty &&
+        d.person.isNotEmpty &&
+        !_using.hasMatch(text.substring(acc.start, acc.coreStart).toLowerCase())) {
+      return use(d);
+    }
+    return use(rest, acc.id);
   }
 
   static DebtIntent? parse(String input) {

@@ -771,7 +771,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return _debts;
   }
 
-  Future<bool> saveDebt(Debt d) async {
+  /// Dengan [accountId], saldo rekening itu ikut berubah: bertambah bila aku
+  /// yang berutang, berkurang bila orang yang berutang.
+  Future<bool> saveDebt(Debt d, {String? accountId, DateTime? at}) async {
     final list = [...settings.debts];
     final i = list.indexWhere((x) => x.id == d.id);
     if (i >= 0) {
@@ -786,12 +788,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       }
       list.add(d);
     }
+    final acc = accountById(accountId);
+    if (acc != null) {
+      await LocalDb.instance.upsert(
+        buildDebtOrigin(d, acc.id, at ?? DateTime.now()),
+      );
+    }
     await updateSettings(settings.copyWith(debts: list));
+    if (acc != null) await _afterChange();
     return true;
   }
 
-  Future<void> deleteDebt(String id) => updateSettings(
-      settings.copyWith(debts: settings.debts.where((d) => d.id != id).toList()));
+  /// [undoBalance]: hapus juga transaksi asalnya, jadi saldonya kembali.
+  Future<void> deleteDebt(Debt d, {bool undoBalance = false}) async {
+    final undo = undoBalance && d.origin != null;
+    if (undo) await LocalDb.instance.softDelete(d.origin!.id);
+    await updateSettings(settings.copyWith(
+        debts: settings.debts.where((x) => x.id != d.id).toList()));
+    if (undo) await _afterChange();
+  }
 
   Future<void> deletePersonDebts(String person, DebtKind kind) => updateSettings(
       settings.copyWith(
@@ -802,10 +817,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Catat pembayaran/cicilan; kembalikan jumlah yang benar-benar terpakai.
   /// Dengan [accountId], saldo rekening itu ikut berubah.
   Future<int> payDebt(String person, DebtKind kind, int amount,
-      {String? accountId}) async {
+      {String? accountId, DateTime? at}) async {
     final r = buildDebtPayment(debts, person, kind, amount,
         accountId: accountById(accountId)?.id,
-        at: DateTime.now(),
+        at: at ?? DateTime.now(),
         usedIds: {for (final t in txns) t.id});
     if (r.used == 0) return 0;
     // Transaksi dulu: bila terhenti di tengah, tidak ada utang yang tampak

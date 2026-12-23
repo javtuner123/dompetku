@@ -523,6 +523,8 @@ class _AddSheetState extends State<AddSheet> {
           amount: (d.amount ?? 0) > 0 ? d.amount : null,
           payment: d.payment,
           accountId: d.accountId,
+          noCash: d.noCash,
+          at: _at(v.txn.date),
           heard: heard,
         );
       case VoiceKind.txn:
