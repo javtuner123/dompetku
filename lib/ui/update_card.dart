@@ -27,7 +27,8 @@ class UpdateCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Versi baru tersedia', style: T.display(16)),
+                Text(st.updateReady ? 'Versi baru siap dipasang' : 'Versi baru tersedia',
+                    style: T.display(16)),
                 Text('Versi ${u.version} (build ${u.build})$mb', style: T.label(12)),
               ]),
             ),
@@ -51,7 +52,10 @@ class UpdateCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            Text('Mengunduh ${((st.updateProgress ?? 0) * 100).floor()}%…',
+            Text(
+                st.updateWaiting
+                    ? 'Menunggu internet. Unduhan lanjut sendiri.'
+                    : 'Mengunduh ${((st.updateProgress ?? 0) * 100).floor()}%',
                 style: T.label(12)),
           ] else
             SizedBox(
@@ -64,8 +68,10 @@ class UpdateCard extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
                 onPressed: st.applyUpdate,
-                icon: const Icon(Icons.download_rounded),
-                label: Text('Perbarui', style: T.display(15, color: C.on)),
+                icon: Icon(st.updateReady
+                    ? Icons.system_update_rounded
+                    : Icons.download_rounded),
+                label: Text(st.updateReady ? 'Pasang sekarang' : 'Perbarui', style: T.display(15, color: C.on)),
               ),
             ),
           if (st.updateError != null) ...[
@@ -73,7 +79,10 @@ class UpdateCard extends StatelessWidget {
             Text(st.updateError!, style: T.body(12.5, color: C.coral)),
           ],
           const SizedBox(height: 6),
-          Text('Data tidak hilang. Android akan meminta konfirmasi "Instal".',
+          Text(
+              busy
+                  ? 'Kamu boleh menutup Dompetku. Buka lagi nanti untuk memasangnya.'
+                  : 'Data tidak hilang. Android akan meminta konfirmasi "Instal".',
               style: T.label(11.5)),
         ]),
       ),

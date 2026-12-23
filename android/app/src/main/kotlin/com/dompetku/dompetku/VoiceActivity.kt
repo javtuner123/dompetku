@@ -283,13 +283,20 @@ class VoiceActivity : Activity() {
         recognizer = r
         listening = true
         var ready = false
+        // Kata yang sudah tampil di layar. Mesin suara kadang menutup dengan "tidak
+        // cocok" atau hasil kosong, padahal katanya sudah terbaca.
+        var heard = ""
+        var spoke = false
         show("Menyiapkan suara", "Sebentar.", "Batal", { finish() }, "")
         fun fail(error: Int) {
             if (mine != turn || isFinishing) return
+            if (heard.isNotEmpty()) return accept(heard)
             release()
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                    show("Belum terdengar", "Coba bicara sedikit lebih dekat ke HP.",
+                    show(if (spoke) "Katanya belum terbaca" else "Belum terdengar",
+                        (if (spoke) "Suaramu terdengar, tetapi katanya tidak jelas. Coba ucapkan lagi lebih pelan."
+                        else "Coba bicara sedikit lebih dekat ke HP.") + " (kode $error)",
                         "Coba lagi", { chooseEngine() }, "Ketik saja")
                 else -> onFail(error)
             }
@@ -313,12 +320,20 @@ class VoiceActivity : Activity() {
             }
 
             override fun onPartialResults(b: Bundle?) {
-                val t = words(b)
-                if (mine == turn && t.isNotEmpty()) body.text = t
+                // Mesin Google mengirim ekor yang belum pasti secara terpisah.
+                val tail = b?.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
+                    ?.firstOrNull()?.trim().orEmpty()
+                val t = "${words(b)} $tail".trim()
+                if (mine != turn || t.isEmpty()) return
+                heard = t
+                body.text = t
             }
 
             override fun onEndOfSpeech() {
-                if (mine == turn) title.text = "Membaca suaramu"
+                if (mine != turn) return
+                title.text = "Membaca suaramu"
+                // Ada mesin yang tidak pernah mengirim hasil akhirnya.
+                main.postDelayed({ fail(SpeechRecognizer.ERROR_NO_MATCH) }, 8000)
             }
 
             override fun onResults(b: Bundle?) {
@@ -327,19 +342,24 @@ class VoiceActivity : Activity() {
                     b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty(), accounts,
                 ).orEmpty()
                 if (t.isEmpty()) return fail(SpeechRecognizer.ERROR_NO_MATCH)
-                setResult(RESULT_OK, Intent().putStringArrayListExtra(
-                    RecognizerIntent.EXTRA_RESULTS, arrayListOf(t)))
-                finish()
+                accept(t)
             }
 
             override fun onError(error: Int) = fail(error)
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { spoke = true }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         r.startListening(i)
         // Mesin yang tidak menjawab sama sekali dianggap gagal.
         main.postDelayed({ if (!ready) fail(SpeechRecognizer.ERROR_CLIENT) }, 6000)
+    }
+
+    private fun accept(text: String) {
+        release()
+        setResult(RESULT_OK, Intent().putStringArrayListExtra(
+            RecognizerIntent.EXTRA_RESULTS, arrayListOf(text)))
+        finish()
     }
 
     private fun failed(error: Int) {

@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 import 'package:dompetku/services/update_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -52,5 +56,91 @@ void main() {
     expect(UpdateService.trustedUrl(u.apkUrl), true);
     expect(UpdateService.parseManifest({'build': 109, 'sha256': 'abc'}, 'x/y'), isNull);
     expect(UpdateService.parseManifest('x', 'x/y'), isNull);
+  });
+
+  group('unduhan', () {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized()
+        .defaultBinaryMessenger;
+    const channel = MethodChannel('dompetku/native');
+    final bytes = List.generate(1000, (i) => i % 256);
+    late Directory dir;
+    late List<String> calls;
+    late List<Map<String, Object?>> states;
+    late List<int> served;
+
+    UpdateInfo info() => UpdateInfo(
+        version: '1.0.0',
+        build: 120,
+        notes: '',
+        apkUrl: Uri.parse('https://github.com/x/y/releases/download/build-120/dompetku.apk'),
+        size: 0,
+        sha256: sha256.convert(bytes).toString());
+
+    setUp(() {
+      UpdateService.poll = Duration.zero;
+      dir = Directory.systemTemp.createTempSync('upd');
+      calls = [];
+      served = bytes;
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c.method);
+        switch (c.method) {
+          case 'appInfo':
+            return {'updateDir': dir.path};
+          case 'updateStart':
+            states = [
+              {'state': 'running', 'got': 500, 'total': 1000},
+              {'state': 'waiting', 'got': 500, 'total': 1000},
+              {'state': 'done', 'got': 1000, 'total': 1000},
+            ];
+            return true;
+          case 'updateStatus':
+            return states.length > 1 ? states.removeAt(0) : states.first;
+          case 'updateTake':
+            final f = File('${dir.path}/dompetku-120.apk')..writeAsBytesSync(served);
+            return f.path;
+          case 'updateClear':
+            states = [
+              {'state': 'none'},
+            ];
+            return true;
+        }
+        return null;
+      });
+      states = [
+        {'state': 'none'},
+      ];
+    });
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      dir.deleteSync(recursive: true);
+    });
+
+    test('selesai, lalu tidak diunduh ulang', () async {
+      final seen = <double?>[];
+      await UpdateService.download(info(), seen.add);
+      expect(seen, [0.5, null]);
+      calls.clear();
+      expect(await UpdateService.download(info(), (_) {}), endsWith('dompetku-120.apk'));
+      expect(calls, isNot(contains('updateStart')));
+    });
+
+    test('dilanjutkan bila aplikasi sempat ditutup', () async {
+      states = [
+        {'state': 'running', 'got': 700, 'total': 1000},
+        {'state': 'running', 'got': 800, 'total': 1000},
+        {'state': 'done', 'got': 1000, 'total': 1000},
+      ];
+      await UpdateService.download(info(), (_) {});
+      expect(calls, isNot(contains('updateStart')));
+      expect(await UpdateService.ready(info()), isNotNull);
+    });
+
+    test('berkas yang isinya beda ditolak dan dihapus', () async {
+      served = [1, 2, 3];
+      await expectLater(UpdateService.download(info(), (_) {}),
+          throwsA(isA<UpdateException>()));
+      expect(dir.listSync(), isEmpty);
+      expect(await UpdateService.ready(info()), isNull);
+    });
   });
 }

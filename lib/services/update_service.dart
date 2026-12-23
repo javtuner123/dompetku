@@ -213,8 +213,106 @@ class UpdateService {
     }
   }
 
-  /// Unduh APK (dengan progres 0..1). Mengembalikan path file, atau error.
-  static Future<String> download(UpdateInfo u, void Function(double) onProgress) async {
+  /// Jeda antar pengecekan kemajuan unduhan.
+  static Duration poll = const Duration(milliseconds: 500);
+
+  static Future<Map<String, Object?>> _status(int build) async =>
+      await _native.invokeMapMethod<String, Object?>('updateStatus', build) ??
+      const {'state': 'none'};
+
+  static Future<File> _file(UpdateInfo u) async {
+    final m = await _native.invokeMapMethod<String, Object?>('appInfo');
+    return File('${m!['updateDir']}/dompetku-${u.build}.apk');
+  }
+
+  static Future<bool> _verified(File f, UpdateInfo u) async =>
+      u.sha256 != null &&
+      (await sha256.bind(f.openRead()).first).toString() == u.sha256;
+
+  /// APK versi ini sudah diunduh dan lolos pemeriksaan, tinggal dipasang.
+  static Future<String?> ready(UpdateInfo u) async {
+    try {
+      final f = await _file(u);
+      return await f.exists() && await _verified(f, u) ? f.path : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Ada unduhan versi ini yang berjalan atau selesai selagi aplikasi ditutup.
+  static Future<bool> pending(UpdateInfo u) async {
+    try {
+      return const {'running', 'waiting', 'done'}
+          .contains((await _status(u.build))['state']);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Hapus sisa unduhan setelah versinya terpasang.
+  static Future<void> cleanUp() async {
+    try {
+      await _native.invokeMethod('updateClear');
+      final m = await _native.invokeMapMethod<String, Object?>('appInfo');
+      await for (final f in Directory('${m!['updateDir']}').list()) {
+        if (f is File) await f.delete();
+      }
+    } catch (_) {
+      // tidak penting: dicoba lagi lain kali
+    }
+  }
+
+  /// Unduh APK, atau lanjutkan unduhan yang sudah berjalan. Kemajuannya 0..1,
+  /// atau null selagi menunggu internet. Mengembalikan path file, atau error.
+  static Future<String> download(
+      UpdateInfo u, void Function(double?) onProgress) async {
+    final have = await ready(u);
+    if (have != null) return have;
+    if (!await pending(u)) {
+      bool started;
+      try {
+        started = await _native.invokeMethod<bool>('updateStart',
+                {'build': u.build, 'url': u.apkUrl.toString()}) ??
+            false;
+      } catch (_) {
+        started = false;
+      }
+      if (!started) return _downloadHere(u, onProgress);
+    }
+    while (true) {
+      final s = await _status(u.build);
+      final got = (s['got'] as num?) ?? 0, total = (s['total'] as num?) ?? 0;
+      if (total > _maxSize || got > _maxSize) {
+        await cleanUp();
+        throw const UpdateException('Ukuran file tidak wajar.');
+      }
+      switch (s['state']) {
+        case 'done':
+          final path = await _native.invokeMethod<String>('updateTake', u.build);
+          final ok = path != null && await _verified(File(path), u);
+          await _native.invokeMethod('updateClear');
+          if (ok) return path;
+          if (path != null) await File(path).delete();
+          throw const UpdateException(
+              'File update tidak lolos verifikasi. Coba lagi nanti.');
+        case 'running':
+          onProgress(total > 0 ? (got / total).clamp(0, 1).toDouble() : 0);
+        case 'waiting':
+          onProgress(null);
+        case 'none':
+          throw const UpdateException('Unduhan dibatalkan.');
+        default:
+          await _native.invokeMethod('updateClear');
+          throw const UpdateException('Unduhan gagal. Periksa internet lalu coba lagi.');
+      }
+      await Future<void>.delayed(poll);
+    }
+  }
+
+  /// Cadangan bila pengunduh bawaan Android tidak bisa dipakai: berhenti bila
+  /// aplikasinya ditutup.
+  static Future<String> _downloadHere(
+      UpdateInfo u, void Function(double?) onProgress) async {
     final m = await _native.invokeMapMethod<String, Object?>('appInfo');
     final dir = Directory('${m!['updateDir']}');
     // Bersihkan unduhan lama.

@@ -112,6 +112,21 @@ class MainActivity : FlutterFragmentActivity() {
                             "updateDir" to File(cacheDir, "updates").apply { mkdirs() }.absolutePath,
                         ))
                     }
+                    "updateStart" -> result.success(UpdateDownloader.start(applicationContext,
+                        call.argument<Int>("build") ?: 0, call.argument<String>("url") ?: ""))
+                    "updateStatus" -> result.success(
+                        UpdateDownloader.status(applicationContext, call.arguments as? Int ?: 0))
+                    "updateTake" -> {
+                        val build = call.arguments as? Int ?: 0
+                        Thread {
+                            val path = UpdateDownloader.take(applicationContext, build)
+                            runOnUiThread { result.success(path) }
+                        }.start()
+                    }
+                    "updateClear" -> {
+                        UpdateDownloader.clear(applicationContext)
+                        result.success(true)
+                    }
                     "listen" -> listen(result)
                     "voiceSettings" -> result.success(openVoiceSettings())
                     "installApk" -> result.success(installApk(call.arguments as? String))

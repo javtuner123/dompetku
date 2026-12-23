@@ -231,6 +231,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   UpdateInfo? update;
   AppVersion? version;
   double? updateProgress; // null = tidak sedang mengunduh
+  bool updateWaiting = false; // unduhan menunggu internet
+  int _readyBuild = 0;
+  bool _updateCleaned = false;
+  bool updateReady = false; // sudah diunduh & diperiksa, tinggal dipasang
   String? updateError;
 
   Future<void> checkUpdate({bool force = false}) async {
@@ -240,27 +244,57 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       updateError = null;
     } catch (_) {
       if (force) updateError = 'Tidak bisa cek update. Periksa internet.';
+      notifyListeners();
+      return;
     }
     notifyListeners();
+    final u = update;
+    if (updateProgress != null) return;
+    if (u == null) {
+      updateReady = false;
+      if (!_updateCleaned) await UpdateService.cleanUp();
+      _updateCleaned = true;
+      return;
+    }
+    if (updateReady && _readyBuild == u.build) return;
+    updateReady = await UpdateService.ready(u) != null;
+    if (updateReady) _readyBuild = u.build;
+    notifyListeners();
+    // Unduhan tetap jalan selagi aplikasi ditutup: tampilkan lagi.
+    if (!updateReady && await UpdateService.pending(u)) {
+      unawaited(_fetchUpdate(u, install: false));
+    }
   }
 
   /// Unduh, verifikasi, lalu buka pemasang Android.
   Future<void> applyUpdate() async {
     final u = update;
-    if (u == null || updateProgress != null) return;
+    if (u != null) await _fetchUpdate(u, install: true);
+  }
+
+  Future<void> _fetchUpdate(UpdateInfo u, {required bool install}) async {
+    if (updateProgress != null) return;
     updateError = null;
     updateProgress = 0;
     notifyListeners();
     try {
       final path = await UpdateService.download(u, (v) {
-        updateProgress = v;
+        updateWaiting = v == null;
+        updateProgress = v ?? updateProgress ?? 0;
         notifyListeners();
       });
+      updateReady = true;
+      _readyBuild = u.build;
+      // Android menolak pemasang dibuka selagi aplikasi tidak di layar.
+      final shown = WidgetsBinding.instance.lifecycleState;
+      if (!install || (shown != null && shown != AppLifecycleState.resumed)) {
+        return;
+      }
       final r = await UpdateService.install(path);
       if (r == InstallResult.needsPermission) {
         updateError =
             'Izinkan "Instal aplikasi tak dikenal" untuk Dompetku, '
-            'lalu ketuk Perbarui lagi.';
+            'lalu ketuk Pasang sekarang.';
       } else if (r == InstallResult.failed) {
         updateError = 'Pemasang tidak bisa dibuka. Coba lagi.';
       }
@@ -270,6 +304,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       updateError = 'Unduhan gagal. Periksa internet lalu coba lagi.';
     } finally {
       updateProgress = null;
+      updateWaiting = false;
       notifyListeners();
     }
   }
