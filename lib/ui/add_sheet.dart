@@ -470,6 +470,7 @@ class _AddSheetState extends State<AddSheet> {
           toId: v.toId,
           amount: v.amount,
           needsCash: v.needsCash,
+          at: v.txn.date,
           heard: heard,
         );
       case VoiceKind.goal:

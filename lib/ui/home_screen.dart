@@ -16,6 +16,7 @@ import '../state/app_state.dart';
 import 'add_sheet.dart';
 import 'components.dart';
 import 'history_screen.dart';
+import 'search_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -146,6 +147,10 @@ class HomeScreen extends StatelessWidget {
                 ),
             ]),
           ),
+          if (recent.isNotEmpty) ...[
+            const SearchBox(),
+            const SizedBox(height: 12),
+          ],
           Bento(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: recent.isEmpty

@@ -7,6 +7,7 @@ import '../core/env.dart';
 import 'db.dart';
 import 'models.dart';
 import 'settings_store.dart';
+import 'transfers.dart';
 
 enum SyncResult { notConfigured, notLoggedIn, ok, failed }
 
@@ -373,6 +374,42 @@ class SyncService {
     }
   }
 
+  /// Sinkron riwayat pindah saldo. Bila tabelnya belum ada di server,
+  /// catatannya tetap di HP dan dikirim begitu schema.sql dijalankan ulang.
+  static Future<void> _syncTransfers(SupabaseClient c, String userId) async {
+    try {
+      final pending = await LocalDb.instance.unsyncedTransfers();
+      for (var i = 0; i < pending.length; i += 500) {
+        final chunk = pending.skip(i).take(500).toList();
+        await c.from('transfers').upsert([
+          for (final x in chunk) {...x.toRemote(), 'user_id': userId},
+        ]);
+        await LocalDb.instance.markTransfersSynced(chunk);
+      }
+      while (true) {
+        final since = await SettingsStore.lastPullTransfers();
+        var q = c.from('transfers').select();
+        if (since != null) q = q.gt('synced_at', since);
+        final rows = await q.order('synced_at').limit(1000);
+        if (rows.isEmpty) break;
+        await LocalDb.instance.mergeRemoteTransfers(
+          rows.map<Transfer>((r) => Transfer.fromRemote(r)).toList(),
+        );
+        await SettingsStore.setLastPullTransfers(
+          DateTime.parse(
+            rows.last['synced_at'] as String,
+          ).toUtc().toIso8601String(),
+        );
+        if (rows.length < 1000) break;
+      }
+      await SettingsStore.setTransfersLocal(false);
+    } on PostgrestException catch (e) {
+      if (!_isMissingSchema(e)) rethrow;
+      debugPrint('server belum punya tabel transfers: ${e.message}');
+      await SettingsStore.setTransfersLocal(true);
+    }
+  }
+
   static Future<SyncResult> _syncWith(
     SupabaseClient c,
     String refresh, {
@@ -404,6 +441,9 @@ class SyncService {
 
       // 0b) Rekening (sebelum transaksi, karena transaksi merujuk rekening)
       var serverHasAccounts = await _syncAccounts(c, userId, forceReconcile);
+
+      // 0c) Riwayat pindah saldo
+      await _syncTransfers(c, userId);
 
       // 1) PUSH perubahan lokal
       final pending = await LocalDb.instance.unsynced();

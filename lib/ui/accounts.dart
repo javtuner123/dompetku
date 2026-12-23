@@ -11,6 +11,7 @@ import '../data/models.dart';
 import '../services/account_words.dart';
 import '../state/app_state.dart';
 import 'components.dart';
+import 'transfers_ui.dart';
 import 'voice_sheets.dart' show showTransferSheet;
 
 /// Kartu "Rekening" di Beranda: saldo per rekening.
@@ -1342,6 +1343,29 @@ class AccountsScreen extends StatelessWidget {
                         color: (st.balances[a.id] ?? 0) < 0 ? C.coral : C.text,
                       ),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (st.accounts.length > 1 || st.transfers.isNotEmpty) ...[
+              Bento(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 16,
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const TransfersScreen()),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Riwayat pindah saldo',
+                        style: T.body(15.5, weight: FontWeight.w600),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: C.faint),
                   ],
                 ),
               ),

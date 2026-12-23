@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../services/history_search.dart';
 import '../state/app_state.dart';
 import 'add_sheet.dart';
 import 'audit_screen.dart' show MonthSwitcher;
 import 'components.dart';
+import 'search_screen.dart';
 
 /// Riwayat khusus pemasukan ATAU pengeluaran (hanya untuk melihat & mengubah).
 class HistoryScreen extends StatefulWidget {
@@ -45,7 +47,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
           children: [
             BackHeader(isIncome ? 'Pemasukan' : 'Pengeluaran'),
-            const SizedBox(height: 18),
+            const SizedBox(height: 10),
+            SearchBox(kind: isIncome ? SearchKind.income : SearchKind.expense),
+            const SizedBox(height: 10),
             MonthSwitcher(
               month: month,
               canNext: !sameDay(month, monthStart(DateTime.now())),

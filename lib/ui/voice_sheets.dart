@@ -30,7 +30,7 @@ List<Widget> _heard(String text) => text.isEmpty
       ];
 
 /// Saldo sebelum dan sesudah dipindah.
-Widget _after(String name, int now, int change) => Padding(
+Widget balanceChange(String name, int now, int change) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(children: [
         Expanded(
@@ -45,6 +45,7 @@ Widget _after(String name, int now, int change) => Padding(
           flex: 3,
           child: FittedBox(
             fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
             child: Row(children: [
               Text('${rp(now)} jadi ', style: T.body(13.5, color: C.muted)),
               Text(rp(now + change),
@@ -65,6 +66,7 @@ Future<bool> showTransferSheet(
   String? toId,
   int? amount,
   bool needsCash = false,
+  DateTime? at,
   String heard = '',
 }) async {
   const newCash = '__tunai';
@@ -89,6 +91,10 @@ Future<bool> showTransferSheet(
           style: T.display(21),
         ),
         ..._heard(heard),
+        if (at != null && !sameDay(at, DateTime.now())) ...[
+          const SizedBox(height: 4),
+          Text('Dicatat untuk ${dayLabel(at)}', style: T.body(13.5, color: C.muted)),
+        ],
         const SizedBox(height: 16),
         _amountField(value, () => set(() {})),
         const SizedBox(height: 12),
@@ -106,8 +112,8 @@ Future<bool> showTransferSheet(
         ),
         const SizedBox(height: 14),
         if (ready) ...[
-          _after(a.name, st.balances[a.id] ?? 0, -v),
-          _after(target, b == null ? 0 : st.balances[b.id] ?? 0, v),
+          balanceChange(a.name, st.balances[a.id] ?? 0, -v),
+          balanceChange(target, b == null ? 0 : st.balances[b.id] ?? 0, v),
           const SizedBox(height: 8),
         ],
         Text(
@@ -138,10 +144,21 @@ Future<bool> showTransferSheet(
       ? await st.addAccount('Tunai', 'cash', 0)
       : st.accountById(to);
   if (b == null) return false;
-  await st.transfer(a, b, v);
+  final done = await st.transfer(a, b, v, at: at);
+  if (done == null) {
+    m?.showSnackBar(const SnackBar(content: Text('Saldo gagal dipindah. Coba lagi.')));
+    return false;
+  }
   HapticFeedback.lightImpact();
-  m?.showSnackBar(
-      SnackBar(content: Text('${rp(v)} dipindah: ${a.name} ke ${b.name}')));
+  m?.showSnackBar(SnackBar(
+    content: Text('${rp(v)} dipindah: ${a.name} ke ${b.name}'),
+    persist: false,
+    action: SnackBarAction(
+      label: 'Batalkan',
+      textColor: C.accent,
+      onPressed: () => st.cancelTransfer(done),
+    ),
+  ));
   return true;
 }
 
@@ -219,7 +236,7 @@ Future<bool> showGoalDepositSheet(
     await st.saveGoal(
         g.copyWith(saved: (g.saved + v).clamp(0, Goal.maxAmount)));
   } else if (src != null) {
-    await st.transfer(src, pocket, v);
+    await st.transfer(src, pocket, v, note: 'Nabung: ${g.name}');
   }
   HapticFeedback.lightImpact();
   m?.showSnackBar(SnackBar(content: Text('${rp(v)} masuk ke ${g.name}')));

@@ -298,6 +298,8 @@ class _AccountCard extends StatelessWidget {
     final st = context.read<AppState>();
     final warn = st.pending > 0
         ? '\n\nPerhatian: ada ${st.pending} catatan yang belum terkirim ke cloud. Jika HP sedang offline, catatan itu akan hilang.'
+        : st.transfersLocal && st.transfers.isNotEmpty
+        ? '\n\nPerhatian: riwayat pindah saldo belum tersimpan di cloud dan akan hilang. Saldo rekeningmu tetap aman.'
         : '';
     final ok = await showDialog<bool>(
       context: context,

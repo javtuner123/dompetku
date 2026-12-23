@@ -99,7 +99,8 @@ Future<bool> showSharedDeposit(
     final other = st.accountById(accountId);
     if (mine != null) {
       if (other != null) {
-        await st.transfer(take ? mine : other, take ? other : mine, v);
+        await st.transfer(take ? mine : other, take ? other : mine, v,
+            note: 'Tabungan bersama: ${g.name}');
       }
     } else if (other != null) {
       await st.add(

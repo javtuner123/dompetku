@@ -90,6 +90,39 @@ alter table public.accounts add constraint accounts_auto_check
 -- Transaksi boleh terikat ke rekening (null = tanpa rekening)
 alter table public.transactions add column if not exists account_id uuid;
 
+-- Riwayat pindah saldo antar rekening sendiri
+create table if not exists public.transfers (
+  id           uuid primary key,
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  from_id      uuid not null,
+  to_id        uuid not null,
+  amount       bigint not null check (amount > 0 and amount <= 1000000000000),
+  note         text not null default '' check (char_length(note) <= 200),
+  occurred_at  timestamptz not null,
+  updated_at   timestamptz not null,
+  deleted      boolean not null default false, -- dibatalkan
+  synced_at    timestamptz not null default now(),
+  check (from_id <> to_id)
+);
+create index if not exists transfers_user_synced_idx on public.transfers (user_id, synced_at);
+
+drop trigger if exists trg_touch_synced_at on public.transfers;
+create trigger trg_touch_synced_at
+  before insert or update on public.transfers
+  for each row execute function public.touch_synced_at();
+
+alter table public.transfers enable row level security;
+alter table public.transfers force row level security;
+revoke all on public.transfers from anon;
+grant select, insert, update, delete on public.transfers to authenticated;
+
+drop policy if exists "own rows" on public.transfers;
+create policy "own rows" on public.transfers
+  for all
+  to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- View bantu untuk analisis di dashboard Supabase / tools BI
 -- set search_path agar fungsi trigger tidak bisa dibajak lewat schema lain
 alter function public.touch_synced_at() set search_path = '';

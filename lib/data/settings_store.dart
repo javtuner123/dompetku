@@ -380,6 +380,17 @@ class SettingsStore {
   static Future<void> setServerOutdated(bool v) async =>
       (await _prefs()).setBool('server_outdated', v);
 
+  /// Server belum punya tabel riwayat pindah saldo (schema.sql lama).
+  static Future<bool> transfersLocal() async =>
+      (await _prefs()).getBool('transfers_local') ?? false;
+  static Future<void> setTransfersLocal(bool v) async =>
+      (await _prefs()).setBool('transfers_local', v);
+
+  static Future<String?> lastPullTransfers() async =>
+      (await _prefs()).getString('last_pull_tr');
+  static Future<void> setLastPullTransfers(String t) async =>
+      (await _prefs()).setString('last_pull_tr', t);
+
   static Future<DateTime?> lastReconcile() async {
     final v = (await _prefs()).getInt('last_reconcile');
     return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
@@ -397,6 +408,7 @@ class SettingsStore {
     final p = await _prefs();
     await p.remove('sb_last_pull');
     await p.remove('last_pull_acc');
+    await p.remove('last_pull_tr');
   }
 
   static Future<void> setLastPull(DateTime t) async =>
@@ -412,7 +424,7 @@ class SettingsStore {
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
-      'last_reconcile', 'last_pull_acc', 'server_outdated', 'default_account',
+      'last_reconcile', 'last_pull_acc', 'last_pull_tr', 'transfers_local', 'server_outdated', 'default_account',
       'w_last_tx', 'w_last_tx_at', 'learned_words',
     ]) {
       await p.remove(k);

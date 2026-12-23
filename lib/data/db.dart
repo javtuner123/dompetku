@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import 'models.dart';
+import 'transfers.dart';
 
 /// SQLite lokal = sumber kebenaran (offline-first).
 /// Dipakai oleh app utama DAN isolate background widget.
@@ -16,7 +17,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'dompetku.db'),
-      version: 3,
+      version: 4,
       onConfigure: (db) async {
         // WAL: aman dibaca/ditulis dari app & isolate widget bersamaan.
         await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -39,6 +40,7 @@ class LocalDb {
           'CREATE INDEX idx_tx_occurred ON transactions(occurred_at)',
         );
         await _createAccounts(db);
+        await _createTransfers(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) {
@@ -53,6 +55,7 @@ class LocalDb {
             "ALTER TABLE accounts ADD COLUMN auto TEXT NOT NULL DEFAULT ''",
           );
         }
+        if (from < 4) await _createTransfers(db);
       },
     );
   }
@@ -70,6 +73,129 @@ class LocalDb {
           synced INTEGER NOT NULL DEFAULT 0
         )''');
 
+  static Future<void> _createTransfers(Database db) => db.execute('''
+        CREATE TABLE IF NOT EXISTS transfers(
+          id TEXT PRIMARY KEY,
+          from_id TEXT NOT NULL,
+          to_id TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          occurred_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0,
+          synced INTEGER NOT NULL DEFAULT 0
+        )''');
+
+  // ---------- Pindah saldo ----------
+
+  /// Ubah saldo dua rekening sekaligus. false bila salah satunya sudah tidak
+  /// ada (tidak ada yang diubah: [DatabaseExecutor] dibatalkan pemanggil).
+  static Future<bool> _shift(
+    DatabaseExecutor t,
+    String from,
+    String to,
+    int amount,
+    DateTime now,
+  ) async {
+    var n = 0;
+    for (final (id, change) in [(from, -amount), (to, amount)]) {
+      n += await t.rawUpdate(
+        'UPDATE accounts SET opening = opening + ?, updated_at = ?, synced = 0 '
+        'WHERE id = ? AND deleted = 0',
+        [change, now.millisecondsSinceEpoch, id],
+      );
+    }
+    return n == 2;
+  }
+
+  /// Pindahkan saldo dan simpan catatannya: semuanya atau tidak sama sekali,
+  /// supaya uang tidak berkurang di satu rekening tanpa bertambah di yang lain.
+  Future<bool> saveTransfer(Transfer x) => _all((t) async {
+    await t.insert('transfers', x.toDb());
+    return _shift(t, x.fromId, x.toId, x.amount, x.updatedAt);
+  });
+
+  /// Kembalikan saldo dan tandai batal. false bila sudah pernah dibatalkan
+  /// atau salah satu rekeningnya sudah dihapus.
+  Future<bool> cancelTransfer(Transfer x) => _all((t) async {
+    final now = DateTime.now();
+    final n = await t.update(
+      'transfers',
+      {'deleted': 1, 'synced': 0, 'updated_at': now.millisecondsSinceEpoch},
+      where: 'id = ? AND deleted = 0',
+      whereArgs: [x.id],
+    );
+    return n == 1 && await _shift(t, x.toId, x.fromId, x.amount, now);
+  });
+
+  /// Jalankan [fn] sebagai satu kesatuan; dibatalkan seluruhnya bila false.
+  Future<bool> _all(Future<bool> Function(Transaction t) fn) async {
+    try {
+      return await (await db).transaction((t) async {
+        if (!await fn(t)) throw const _Undo();
+        return true;
+      });
+    } on _Undo {
+      return false;
+    }
+  }
+
+  Future<List<Transfer>> transfers() async {
+    final rows = await (await db).query(
+      'transfers',
+      where: 'deleted = 0',
+      orderBy: 'occurred_at DESC',
+    );
+    return rows.map(Transfer.fromDb).toList();
+  }
+
+  Future<List<Transfer>> unsyncedTransfers() async {
+    final rows = await (await db).query('transfers', where: 'synced = 0');
+    return rows.map(Transfer.fromDb).toList();
+  }
+
+  /// Tandai terkirim, kecuali yang berubah lagi selagi dikirim.
+  Future<void> markTransfersSynced(List<Transfer> list) async {
+    final batch = (await db).batch();
+    for (final x in list) {
+      batch.update(
+        'transfers',
+        {'synced': 1},
+        where: 'id = ? AND updated_at = ?',
+        whereArgs: [x.id, x.updatedAt.millisecondsSinceEpoch],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Gabungkan catatan dari HP lain. Saldonya ikut lewat tabel rekening.
+  Future<void> mergeRemoteTransfers(List<Transfer> remote) async {
+    final d = await db;
+    for (final r in remote) {
+      final local = await d.query(
+        'transfers',
+        columns: ['updated_at'],
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
+      if (local.isEmpty ||
+          r.updatedAt.millisecondsSinceEpoch >
+              (local.first['updated_at'] as int)) {
+        await d.insert(
+          'transfers',
+          r.copyWith(synced: true).toDb(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    }
+  }
+
+  /// Nama semua rekening, termasuk yang sudah dihapus (untuk riwayat).
+  Future<Map<String, String>> accountNames() async => {
+    for (final r in await (await db).query('accounts', columns: ['id', 'name']))
+      r['id'] as String: r['name'] as String,
+  };
+
   // ---------- Rekening ----------
 
   Future<void> upsertAccount(Account a) async => (await db).insert(
@@ -77,20 +203,6 @@ class LocalDb {
     a.toDb(),
     conflictAlgorithm: ConflictAlgorithm.replace,
   );
-
-  /// Simpan keduanya atau tidak sama sekali: uang yang dipindah tidak boleh
-  /// berkurang di satu rekening tanpa bertambah di rekening lain.
-  Future<void> upsertAccounts(List<Account> list) async {
-    final batch = (await db).batch();
-    for (final a in list) {
-      batch.insert(
-        'accounts',
-        a.toDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
 
   Future<List<Account>> accounts() async {
     final rows = await (await db).query(
@@ -226,6 +338,7 @@ class LocalDb {
     final d = await db;
     await d.delete('transactions');
     await d.delete('accounts');
+    await d.delete('transfers');
   }
 
   Future<int> pendingCount() async {
@@ -240,6 +353,7 @@ class LocalDb {
     final d = await db;
     await d.update('transactions', {'synced': 0});
     await d.update('accounts', {'synced': 0});
+    await d.update('transfers', {'synced': 0});
   }
 
   Future<void> markSynced(Iterable<String> ids) async {
@@ -277,4 +391,9 @@ class LocalDb {
     }
     return changed;
   }
+}
+
+/// Penanda internal untuk membatalkan transaksi database.
+class _Undo implements Exception {
+  const _Undo();
 }

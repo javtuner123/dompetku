@@ -21,6 +21,7 @@ import '../services/friends_service.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
 import '../data/sync_service.dart';
+import '../data/transfers.dart';
 import '../services/insights.dart';
 import '../services/learned_words.dart';
 import '../services/lock_service.dart';
@@ -99,6 +100,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Server masih memakai schema.sql lama (tabel rekening belum ada).
   bool serverOutdated = false;
+
+  /// Riwayat pindah saldo, terbaru dulu.
+  List<Transfer> transfers = [];
+
+  /// Riwayat pindah saldo baru tersimpan di HP ini (schema.sql lama).
+  bool transfersLocal = false;
+
+  Map<String, String> accountNames = {};
+
+  /// Nama rekening untuk riwayat, termasuk yang sudah dihapus.
+  String accountName(String? id) =>
+      accountById(id)?.name ?? accountNames[id] ?? 'Rekening terhapus';
 
   Account? accountById(String? id) {
     if (id == null) return null;
@@ -350,6 +363,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final rl = (await SharedPreferences.getInstance()).getInt('recent_limit');
     if (rl != null && recentLimits.contains(rl)) recentLimit = rl;
     accounts = await LocalDb.instance.accounts();
+    transfers = await LocalDb.instance.transfers();
+    accountNames = await LocalDb.instance.accountNames();
+    transfersLocal = await SettingsStore.transfersLocal();
     await LearnedWords.load();
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
@@ -639,18 +655,37 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Pindah saldo antar rekening (top up e-wallet, tarik tunai, dll.).
   /// Bukan pemasukan/pengeluaran, jadi statistik tidak berubah.
-  Future<void> transfer(Account from, Account to, int amount) async {
-    if (from.id == to.id || amount <= 0) return;
+  /// null bila tidak jadi dipindah (mis. rekeningnya baru saja dihapus).
+  Future<Transfer?> transfer(
+    Account from,
+    Account to,
+    int amount, {
+    DateTime? at,
+    String note = '',
+  }) async {
+    if (from.id == to.id || amount <= 0) return null;
     final now = DateTime.now();
-    await LocalDb.instance.upsertAccounts([
-      from.copyWith(
-        opening: from.opening - amount,
-        updatedAt: now,
-        synced: false,
-      ),
-      to.copyWith(opening: to.opening + amount, updatedAt: now, synced: false),
-    ]);
+    final x = Transfer(
+      id: const Uuid().v4(),
+      fromId: from.id,
+      toId: to.id,
+      amount: amount,
+      note: note.length > Transfer.maxNote
+          ? note.substring(0, Transfer.maxNote)
+          : note,
+      at: at ?? now,
+      updatedAt: now,
+    );
+    final ok = await LocalDb.instance.saveTransfer(x);
     await _afterChange();
+    return ok ? x : null;
+  }
+
+  /// Kembalikan saldo kedua rekening. false bila tidak bisa dibatalkan.
+  Future<bool> cancelTransfer(Transfer x) async {
+    final ok = await LocalDb.instance.cancelTransfer(x);
+    await _afterChange();
+    return ok;
   }
 
   /// Hapus rekening. Transaksinya tetap ada, hanya tidak terikat rekening.
