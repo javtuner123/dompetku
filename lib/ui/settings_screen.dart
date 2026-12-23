@@ -4,6 +4,7 @@ import 'friends_ui.dart';
 import 'learned_screen.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
+import 'categories_ui.dart';
 import 'salary_settings.dart';
 import 'theme_screen.dart';
 import 'voice_screen.dart';
@@ -187,6 +188,12 @@ class SettingsScreen extends StatelessWidget {
                     () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const VoiceScreen()))),
                 _row(
+                    Icons.category_rounded,
+                    'Kategori buatanku',
+                    '',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const CategoriesScreen()))),
+                _row(
                     Icons.bookmark_rounded,
                     'Kata yang diingat',
                     st.learned.isEmpty ? '' : '${st.learned.length}',
@@ -216,9 +223,18 @@ class SettingsScreen extends StatelessWidget {
           child: Row(children: [
             Icon(icon, size: 22, color: C.muted),
             const SizedBox(width: 14),
-            Expanded(child: Text(title, style: T.body(15, weight: FontWeight.w600))),
-            const SizedBox(width: 10),
-            Text(value, style: T.label(13)),
+            // Nilainya turun ke baris berikut bila tidak muat di samping.
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                children: [
+                  Text(title, style: T.body(15, weight: FontWeight.w600)),
+                  if (value.isNotEmpty) Text(value, style: T.label(13)),
+                ],
+              ),
+            ),
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded, size: 22, color: C.faint),
           ]),

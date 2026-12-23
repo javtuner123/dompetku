@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -96,6 +98,7 @@ Future<bool> showSharedDeposit(
   if (ok != true || v <= 0 || v > 1000000000000) return false;
   try {
     await FriendsService.deposit(g.id, take ? -v : v, '');
+    await st.sharedDeposited(g.id, take ? -v : v);
     final other = st.accountById(accountId);
     if (mine != null) {
       if (other != null) {
@@ -112,7 +115,6 @@ Future<bool> showSharedDeposit(
       );
     }
     toast(take ? 'Diambil ${rp(v)}' : 'Disetor ${rp(v)}');
-    await st.refreshShared();
     return true;
   } on OnlineError catch (e) {
     toast(e.message);
@@ -132,8 +134,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
   String? code;
   bool shareStats = true;
   List<Friend> friends = const [];
-  List<SharedGoal> goals = const [];
   bool loading = true;
+  int busy = 0; // permintaan yang sedang dikirim
+  Timer? _timer;
   String? error;
   final codeInput = TextEditingController();
 
@@ -141,10 +144,18 @@ class _FriendsScreenState extends State<FriendsScreen> {
   void initState() {
     super.initState();
     _load();
+    // Setoran teman muncul sendiri selagi layar ini terbuka.
+    final st = context.read<AppState>();
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        st.refreshShared();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     codeInput.dispose();
     super.dispose();
   }
@@ -159,24 +170,33 @@ class _FriendsScreenState extends State<FriendsScreen> {
       final c = await FriendsService.cachedCode();
       if (c != null) {
         // Tampilkan data tersimpan dulu; tetap terlihat saat offline.
+        final saved = await FriendsService.cachedFriends();
         if (mounted && code == null) {
           setState(() {
             code = c;
-            goals = st.sharedGoals;
+            friends = saved;
           });
         }
-        final (fresh, share) = await FriendsService.ensureProfile(_myName(st));
-        final f = await FriendsService.friends();
-        await st.refreshShared();
-        final g = st.sharedGoals;
-        await FriendsService.pushStats(FriendStats.of(st.insights), force: true);
+        final (profile, f, _) = await (
+          FriendsService.ensureProfile(_myName(st)),
+          FriendsService.friends(),
+          st.refreshShared(),
+        ).wait;
+        unawaited(FriendsService.pushStats(FriendStats.of(st.insights), force: true));
         if (!mounted) return;
         setState(() {
-          code = fresh;
-          shareStats = share;
+          code = profile.$1;
+          shareStats = profile.$2;
           friends = f;
-          goals = g;
         });
+      }
+    } on ParallelWaitError catch (e) {
+      final (a, b, _) = e.errors as (AsyncError?, AsyncError?, AsyncError?);
+      final first = (a ?? b)?.error;
+      if (mounted) {
+        setState(() => error = first is OnlineError
+            ? first.message
+            : 'Tidak ada koneksi internet. Coba lagi nanti.');
       }
     } on OnlineError catch (e) {
       if (mounted) setState(() => error = e.message);
@@ -191,10 +211,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _run(Future<void> Function() fn) async {
+    setState(() => busy++);
     try {
       await fn();
     } on OnlineError catch (e) {
       _toast(e.message);
+    } finally {
+      if (mounted) setState(() => busy--);
     }
   }
 
@@ -266,6 +289,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
   @override
   Widget build(BuildContext context) {
     final st = context.watch<AppState>();
+    final goals = st.sharedGoals;
     final incoming = friends.where((f) => !f.accepted && f.incoming).toList();
     final outgoing = friends.where((f) => !f.accepted && !f.incoming).toList();
     final accepted = friends.where((f) => f.accepted).toList();
@@ -282,7 +306,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             children: [
               BackHeader(
                 'Teman & tabungan',
-                trailing: loading
+                trailing: loading || busy > 0
                     ? const SizedBox(
                         width: 20,
                         height: 20,
@@ -558,30 +582,92 @@ class _FriendsScreenState extends State<FriendsScreen> {
     ),
   );
 
+  Future<void> _reloadGoals() => context.read<AppState>().refreshShared();
+
+  /// Teman hanya bisa dihapus bila tidak ada lagi tabungan bersama berdua.
   Future<void> _confirmRemove(Friend f) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        backgroundColor: C.surface,
-        title: Text('Hapus ${f.name}?', style: T.display(20)),
-        content: Text(
-          'Kalian tidak lagi bisa saling melihat statistik. Tabungan bersama tetap ada.',
-          style: T.body(14, color: C.muted),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.coral, foregroundColor: C.on),
-            onPressed: () => Navigator.pop(d, true),
-            child: const Text('Hapus'),
+    final st = context.read<AppState>();
+    final together = [
+      for (final g in st.sharedGoals)
+        if (g.members.any((m) => m.user == f.user)) g,
+    ];
+    if (together.isNotEmpty) return _stillShared(f, together);
+    final ok = await confirmDelete(
+      context,
+      title: 'Hapus ${f.name}?',
+      body: 'Kalian tidak lagi bisa saling melihat statistik atau membuat '
+          'tabungan bersama.',
+    );
+    if (!ok) return;
+    await _run(() async {
+      final removed = await FriendsService.remove(f.link);
+      await _load();
+      if (!removed && mounted) {
+        await _stillShared(f, [
+          for (final g in st.sharedGoals)
+            if (g.members.any((m) => m.user == f.user)) g,
+        ]);
+      }
+    });
+  }
+
+  Future<void> _stillShared(Friend f, List<SharedGoal> goals) => showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('${f.name} belum bisa dihapus', style: T.display(19)),
+          content: Text(
+            'Kalian masih punya tabungan bersama'
+            '${goals.isEmpty ? '' : ': ${goals.map((g) => g.name).join(', ')}'}.\n\n'
+            'Hapus tabungannya dulu lewat menu di pojok kartunya. Kalau bukan '
+            'kamu pembuatnya, minta pembuatnya menghapus atau pilih "Keluar dari tabungan".',
+            style: T.body(14, color: C.muted),
           ),
-        ],
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        ),
+      );
+
+  Future<void> _rename(SharedGoal g) async {
+    final name = TextEditingController(text: g.name);
+    final ok = await showAppSheet<bool>(
+      context,
+      (_) => StatefulBuilder(
+        builder: (c, set) {
+          final v = name.text.trim();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Ubah judul tabungan', style: T.display(20)),
+            const SizedBox(height: 4),
+            Text('Semua anggota melihat judul yang sama.',
+                style: T.body(13.5, color: C.muted)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: name,
+              autofocus: true,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => set(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Judul',
+                hintText: 'Liburan ke Bali',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 18),
+            PrimaryButton('Simpan judul',
+                v.isEmpty || v == g.name ? null : () => Navigator.pop(c, true)),
+          ]);
+        },
       ),
     );
-    if (ok != true) return;
+    final v = name.text.trim();
+    if (ok != true || v.isEmpty) return;
     await _run(() async {
-      await FriendsService.remove(f.link);
-      await _load();
+      await FriendsService.rename(g.id, v);
+      await _reloadGoals();
     });
   }
 
@@ -609,6 +695,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 icon: Icon(Icons.more_horiz_rounded, color: C.muted),
                 onSelected: (f) => f(),
                 itemBuilder: (_) => [
+                  PopupMenuItem(value: () => _rename(g), child: const Text('Ubah judul')),
                   if ((g.myself?.total ?? 0) > 0)
                     PopupMenuItem(
                       value: () => _deposit(g, take: true),
@@ -625,7 +712,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       PopupMenuItem(
                         value: () => _run(() async {
                           await FriendsService.addMember(g.id, f.user);
-                          await _load();
+                          await _reloadGoals();
                         }),
                         child: Text('Ajak ${f.name}'),
                       ),
@@ -712,7 +799,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           onPressed: () => _run(() async {
             await FriendsService.setBank(
                 g.id, GoalBank.joint(bank: g.bank, holder: g.holder));
-            await _load();
+            await _reloadGoals();
           }),
           child: const Text('Tandai sudah dibuka'),
         ),
@@ -732,7 +819,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     if (!ok) return;
     await _run(() async {
       g.mine ? await FriendsService.deleteShared(g.id) : await FriendsService.leave(g.id);
-      await _load();
+      await _reloadGoals();
     });
   }
 
@@ -775,13 +862,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
     await _run(() async {
       await st.setSharedGoalAccount(g.id, acc);
       saved = true;
-      await _load();
+      await _reloadGoals();
     });
     return saved;
   }
 
   Future<void> _deposit(SharedGoal g, {bool take = false}) async {
-    if (await showSharedDeposit(context, g, take: take)) await _run(_load);
+    await showSharedDeposit(context, g, take: take);
   }
 
   Future<void> _editBank(SharedGoal g) async {
@@ -808,7 +895,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     if (ok != true) return;
     await _run(() async {
       await FriendsService.setBank(g.id, draft.value);
-      await _load();
+      await _reloadGoals();
     });
   }
 
@@ -843,7 +930,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             textCapitalization: TextCapitalization.sentences,
             onChanged: (_) => set(() {}),
             decoration: const InputDecoration(
-              labelText: 'Untuk apa',
+              labelText: 'Judul tabungan',
               hintText: 'Liburan ke Bali',
               counterText: '',
             ),
@@ -902,7 +989,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       );
       final acc = st.accountById(myAccount);
       if (draft.own && acc != null) await st.setSharedGoalAccount(id, acc);
-      await _load();
+      await _reloadGoals();
     });
   }
 }

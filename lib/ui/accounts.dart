@@ -273,7 +273,6 @@ class AccountPicker extends StatelessWidget {
     final ids = <String?>[
       if (newCash) AccountWords.newCashId,
       for (final a in st.accounts) a.id,
-      null,
     ];
     return ChipStrip(
       height: 38,
@@ -282,7 +281,6 @@ class AccountPicker extends StatelessWidget {
         if (newCash)
           chip('Tunai (baru)', AccountWords.newCashId, AppIcons.of('cash')),
         for (final a in st.accounts) chip(a.name, a.id, AppIcons.of(a.icon)),
-        chip('Tanpa rekening', null),
       ],
     );
   }
@@ -903,7 +901,9 @@ class _AccountSheetState extends State<_AccountSheet> {
       initial: st.balances[a.id] ?? 0,
       allowNegative: true,
     );
-    if (v == null) return;
+    if (v == null || !mounted) return;
+    final now = st.balances[a.id] ?? 0;
+    if (v != now && !await _confirmBalance(a, now, v)) return;
     final diff = await st.setActualBalance(a, v);
     if (!mounted) return;
     Navigator.pop(context);
@@ -917,6 +917,66 @@ class _AccountSheetState extends State<_AccountSheet> {
         ),
       ),
     );
+  }
+
+  /// Peringatan sebelum saldo ditimpa.
+  Future<bool> _confirmBalance(Account a, int now, int next) async {
+    final diff = next - now;
+    Widget row(String label, String value, {Color? color, bool strong = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: T.body(14, color: C.muted))),
+              const SizedBox(width: 12),
+              Text(
+                value,
+                style: T.body(
+                  15,
+                  weight: strong ? FontWeight.w700 : FontWeight.w500,
+                  color: color ?? C.text,
+                ),
+              ),
+            ],
+          ),
+        );
+    return await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            icon: Icon(Icons.warning_amber_rounded, color: C.peach, size: 32),
+            title: Text('Ganti saldo ${a.name}?', style: T.display(20)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                row('Saldo di aplikasi', rp(now)),
+                row('Saldo baru', rp(next), strong: true),
+                row(
+                  'Selisih',
+                  '${diff > 0 ? '+' : '−'}${rp(diff.abs())}',
+                  color: diff > 0 ? C.mint : C.coral,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Selisihnya tidak dicatat sebagai transaksi. Kalau ada '
+                  'transaksi yang lupa dicatat, lebih baik catat itu dulu.',
+                  style: T.body(14, color: C.muted),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('Ya, ganti saldo'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _transfer() async {

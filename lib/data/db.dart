@@ -184,24 +184,75 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
-  Future<void> mergeRemoteDebts(List<Map<String, Object?>> remote) async {
-    final d = await db;
-    for (final r in remote) {
-      final local = await d.query(
-        'debts',
-        columns: ['updated_at'],
-        where: 'id = ?',
-        whereArgs: [r['id']],
+  Future<void> mergeRemoteDebts(List<Map<String, Object?>> remote) =>
+      _merge('debts', remote);
+
+  /// Gabungkan baris dari server: menang yang `updated_at`-nya paling baru.
+  /// Satu transaksi, jadi ribuan baris tetap cepat dan tidak bentrok dengan
+  /// perubahan dari widget.
+  Future<int> _merge(String table, List<Map<String, Object?>> remote) async =>
+      (await db).transaction((t) async {
+        var changed = 0;
+        for (var i = 0; i < remote.length; i += 500) {
+          final chunk = remote.skip(i).take(500).toList();
+          final local = {
+            for (final r in await t.query(
+              table,
+              columns: ['id', 'updated_at'],
+              where: 'id IN (${List.filled(chunk.length, '?').join(',')})',
+              whereArgs: [for (final r in chunk) r['id']],
+            ))
+              r['id']: r['updated_at'] as int,
+          };
+          final batch = t.batch();
+          for (final r in chunk) {
+            if ((r['updated_at'] as int) <= (local[r['id']] ?? -1)) continue;
+            batch.insert(table, r, conflictAlgorithm: ConflictAlgorithm.replace);
+            changed++;
+          }
+          await batch.commit(noResult: true);
+        }
+        return changed;
+      });
+
+  /// Tandai terkirim, kecuali yang berubah lagi selagi dikirim: perubahan itu
+  /// dikirim di sinkron berikutnya.
+  Future<void> _markSynced(String table, Iterable<(String, int)> sent) async {
+    final batch = (await db).batch();
+    for (final (id, updated) in sent) {
+      batch.update(
+        table,
+        {'synced': 1},
+        where: 'id = ? AND updated_at = ?',
+        whereArgs: [id, updated],
       );
-      if (local.isEmpty ||
-          (r['updated_at'] as int) > (local.first['updated_at'] as int)) {
-        await d.insert(
-          'debts',
-          r,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
     }
+    await batch.commit(noResult: true);
+  }
+
+  /// Id baris yang sudah terkirim. Diambil sebelum daftar server diminta,
+  /// supaya catatan yang baru masuk selagi mengecek tidak ikut terbuang.
+  Future<Set<String>> syncedIds(String table) async => {
+    for (final r in await (await db).query(
+      table,
+      columns: ['id'],
+      where: 'synced = 1',
+    ))
+      r['id'] as String,
+  };
+
+  Future<Set<String>> allIds(String table) async => {
+    for (final r in await (await db).query(table, columns: ['id']))
+      r['id'] as String,
+  };
+
+  /// Buang baris yang sudah dihapus langsung di server.
+  Future<void> purge(String table, Iterable<String> ids) async {
+    final batch = (await db).batch();
+    for (final id in ids) {
+      batch.delete(table, where: 'id = ? AND synced = 1', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   }
 
   // ---------- Pindah saldo ----------
@@ -287,26 +338,10 @@ class LocalDb {
   }
 
   /// Gabungkan catatan dari HP lain. Saldonya ikut lewat tabel rekening.
-  Future<void> mergeRemoteTransfers(List<Transfer> remote) async {
-    final d = await db;
-    for (final r in remote) {
-      final local = await d.query(
-        'transfers',
-        columns: ['updated_at'],
-        where: 'id = ?',
-        whereArgs: [r.id],
-      );
-      if (local.isEmpty ||
-          r.updatedAt.millisecondsSinceEpoch >
-              (local.first['updated_at'] as int)) {
-        await d.insert(
-          'transfers',
-          r.copyWith(synced: true).toDb(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-    }
-  }
+  Future<void> mergeRemoteTransfers(List<Transfer> remote) => _merge(
+    'transfers',
+    [for (final r in remote) r.copyWith(synced: true).toDb()],
+  );
 
   /// Nama semua rekening, termasuk yang sudah dihapus (untuk riwayat).
   Future<Map<String, String>> accountNames() async => {
@@ -336,49 +371,15 @@ class LocalDb {
     return rows.map(Account.fromDb).toList();
   }
 
-  Future<void> markAccountsSynced(Iterable<String> ids) async {
-    final d = await db;
-    final batch = d.batch();
-    for (final id in ids) {
-      batch.update('accounts', {'synced': 1}, where: 'id = ?', whereArgs: [id]);
-    }
-    await batch.commit(noResult: true);
-  }
+  Future<void> markAccountsSynced(List<Account> sent) => _markSynced(
+    'accounts',
+    [for (final a in sent) (a.id, a.updatedAt.millisecondsSinceEpoch)],
+  );
 
-  Future<void> mergeRemoteAccounts(List<Account> remote) async {
-    final d = await db;
-    for (final r in remote) {
-      final local = await d.query(
-        'accounts',
-        columns: ['updated_at'],
-        where: 'id = ?',
-        whereArgs: [r.id],
-      );
-      final localUpdated = local.isEmpty
-          ? -1
-          : local.first['updated_at'] as int;
-      if (r.updatedAt.millisecondsSinceEpoch > localUpdated) {
-        await upsertAccount(r.copyWith(synced: true));
-      }
-    }
-  }
-
-  Future<void> removeSyncedAccountsNotIn(Set<String> remoteIds) async {
-    final d = await db;
-    final local = await d.query(
-      'accounts',
-      columns: ['id'],
-      where: 'synced = 1',
-    );
-    final batch = d.batch();
-    for (final r in local) {
-      final id = r['id'] as String;
-      if (!remoteIds.contains(id)) {
-        batch.delete('accounts', where: 'id = ?', whereArgs: [id]);
-      }
-    }
-    await batch.commit(noResult: true);
-  }
+  Future<void> mergeRemoteAccounts(List<Account> remote) => _merge(
+    'accounts',
+    [for (final r in remote) r.copyWith(synced: true).toDb()],
+  );
 
   Future<void> upsert(Txn t) async => (await db).insert(
     'transactions',
@@ -430,27 +431,6 @@ class LocalDb {
     return rows.map(Txn.fromDb).toList();
   }
 
-  /// Hapus permanen baris lokal yang sudah tersinkron tapi tidak ada lagi
-  /// di server. Baris yang belum terkirim (synced = 0) tidak disentuh.
-  Future<int> removeSyncedNotIn(Set<String> remoteIds) async {
-    final d = await db;
-    final local = await d.query(
-      'transactions',
-      columns: ['id'],
-      where: 'synced = 1',
-    );
-    final gone = local
-        .map((r) => r['id'] as String)
-        .where((id) => !remoteIds.contains(id))
-        .toList();
-    final batch = d.batch();
-    for (final id in gone) {
-      batch.delete('transactions', where: 'id = ?', whereArgs: [id]);
-    }
-    await batch.commit(noResult: true);
-    return gone.length;
-  }
-
   /// Hapus semua data lokal (dipakai saat logout / ganti akun).
   Future<void> wipe() async {
     final d = await db;
@@ -478,41 +458,15 @@ class LocalDb {
     await d.update('debts', {'synced': 0});
   }
 
-  Future<void> markSynced(Iterable<String> ids) async {
-    final d = await db;
-    final batch = d.batch();
-    for (final id in ids) {
-      batch.update(
-        'transactions',
-        {'synced': 1},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  Future<void> markSynced(List<Txn> sent) => _markSynced(
+    'transactions',
+    [for (final t in sent) (t.id, t.updatedAt.millisecondsSinceEpoch)],
+  );
 
-  /// Gabungkan data dari server: menang yang `updated_at`-nya paling baru.
-  Future<int> mergeRemote(List<Txn> remote) async {
-    final d = await db;
-    var changed = 0;
-    for (final r in remote) {
-      final local = await d.query(
-        'transactions',
-        columns: ['updated_at'],
-        where: 'id = ?',
-        whereArgs: [r.id],
-      );
-      final localUpdated = local.isEmpty
-          ? -1
-          : local.first['updated_at'] as int;
-      if (r.updatedAt.millisecondsSinceEpoch > localUpdated) {
-        await upsert(r.copyWith(synced: true));
-        changed++;
-      }
-    }
-    return changed;
-  }
+  Future<int> mergeRemote(List<Txn> remote) => _merge(
+    'transactions',
+    [for (final r in remote) r.copyWith(synced: true).toDb()],
+  );
 }
 
 /// Penanda internal untuk membatalkan transaksi database.

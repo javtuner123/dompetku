@@ -210,6 +210,8 @@ class SyncService {
       await LocalDb.instance.wipe();
       await SettingsStore.wipeUserData();
     }
+    _forgetAccess();
+    _remember(session);
     await SettingsStore.setRefreshToken(session.refreshToken);
     await SettingsStore.setSyncEmail(u.email);
     await SettingsStore.setOwnerId(u.id);
@@ -238,6 +240,7 @@ class SyncService {
         await c.dispose();
       }
     }
+    _forgetAccess();
     await LocalDb.instance.wipe();
     await SettingsStore.wipeUserData();
   });
@@ -266,25 +269,96 @@ class SyncService {
     });
   }
 
+  /// Token akses dari sesi terakhir. Selama masih berlaku, fitur online tidak
+  /// perlu masuk ulang ke server dan tidak mengantre di belakang sinkronisasi.
+  static ({String token, String uid, DateTime until})? _access;
+  static SupabaseClient? _fast; // dipakai ulang supaya koneksinya tetap terbuka
+
+  static void _remember(Session? s) {
+    final exp = s?.expiresAt;
+    if (s == null || exp == null) return;
+    _access = (
+      token: s.accessToken,
+      uid: s.user.id,
+      until: DateTime.fromMillisecondsSinceEpoch(
+        exp * 1000,
+      ).subtract(const Duration(minutes: 1)),
+    );
+    if (!_ready.isCompleted) _ready.complete();
+    _ready = Completer<void>();
+  }
+
+  static Completer<void> _ready = Completer<void>();
+
+  static void _forgetAccess() {
+    _access = null;
+    final c = _fast;
+    _fast = null;
+    c?.dispose();
+  }
+
+  static ({String token, String uid, DateTime until})? get _validAccess {
+    final a = _access;
+    return a != null && DateTime.now().isBefore(a.until) ? a : null;
+  }
+
+  /// Token yang masih berlaku; masuk ulang bila perlu.
+  static Future<String> _ensureAccess() async {
+    final ready = _validAccess;
+    if (ready != null) return ready.uid;
+    // Sinkron yang sedang berjalan juga membawa token baru: pakai yang lebih
+    // dulu siap, tidak perlu menunggu seluruh sinkron selesai.
+    final fresh = _ready.future.then((_) => _access?.uid ?? '');
+    final uid = await Future.any([_refreshAccess(), fresh]);
+    if (uid.isEmpty) throw const OnlineError('Sesi berakhir. Masuk lagi.');
+    return uid;
+  }
+
+  static Future<String> _refreshAccess() => _locked(() async {
+      final again = _validAccess; // sudah diperbarui selagi menunggu giliran
+      if (again != null) return again.uid;
+      final refresh = await SettingsStore.refreshToken();
+      if (refresh == null) {
+        throw const OnlineError('Masuk ke akun dulu untuk memakai fitur ini.');
+      }
+      final c = _client();
+      try {
+        final auth = await c.auth.setSession(refresh);
+        await SettingsStore.setRefreshToken(auth.session?.refreshToken ?? refresh);
+        _remember(auth.session);
+        final uid = auth.user?.id;
+        if (uid == null || _access == null) {
+          throw const OnlineError('Sesi berakhir. Masuk lagi.');
+        }
+        return uid;
+      } finally {
+        await c.dispose();
+      }
+    });
+
   /// Jalankan [fn] dengan sesi login yang aktif (fitur online seperti Teman).
   /// Melempar [OnlineError] bila belum login / server belum diatur.
   static Future<T> online<T>(
     Future<T> Function(SupabaseClient c, String userId) fn,
-  ) => _locked(() async {
+  ) async {
     final problem = _configProblem();
     if (problem != null) throw OnlineError(problem);
-    final refresh = await SettingsStore.refreshToken();
-    if (refresh == null) throw const OnlineError('Masuk ke akun dulu untuk memakai fitur ini.');
-    final c = _client();
     try {
-      final auth = await c.auth.setSession(refresh);
-      await SettingsStore.setRefreshToken(auth.session?.refreshToken ?? refresh);
-      final uid = auth.user?.id;
-      if (uid == null) throw const OnlineError('Sesi berakhir. Masuk lagi.');
-      final out = await fn(c, uid);
-      final rotated = c.auth.currentSession?.refreshToken;
-      if (rotated != null) await SettingsStore.setRefreshToken(rotated);
-      return out;
+      for (var retry = false; ; retry = true) {
+        final uid = await _ensureAccess();
+        final c = _fast ??= SupabaseClient(
+          Env.supabaseUrl,
+          Env.supabaseAnonKey,
+          accessToken: () async => _access?.token,
+        );
+        try {
+          return await fn(c, uid).timeout(const Duration(seconds: 25));
+        } on PostgrestException catch (e) {
+          // Token ditolak (mis. jam HP salah): masuk ulang sekali.
+          if (retry || !const {'PGRST301', 'PGRST303'}.contains(e.code)) rethrow;
+          _access = null;
+        }
+      }
     } on OnlineError {
       rethrow;
     } on PostgrestException catch (e) {
@@ -294,14 +368,18 @@ class SyncService {
         );
       }
       throw OnlineError('Server menolak permintaan (${e.code ?? 'error'}).');
+    } on AuthRetryableFetchException {
+      throw const OnlineError('Tidak ada koneksi internet. Coba lagi nanti.');
     } on AuthException {
       throw const OnlineError('Sesi berakhir. Masuk lagi.');
+    } on TimeoutException {
+      throw const OnlineError(
+        'Koneksi lambat. Muat ulang dulu untuk melihat apakah sudah tersimpan.',
+      );
     } catch (_) {
       throw const OnlineError('Tidak ada koneksi internet. Coba lagi nanti.');
-    } finally {
-      await c.dispose();
     }
-  });
+  }
 
   /// Tabel/kolom belum ada di server (schema.sql versi lama).
   static bool _isMissingSchema(PostgrestException e) {
@@ -312,6 +390,83 @@ class SyncService {
 
   /// Server belum punya kolom accounts.auto (schema.sql lama).
   static bool _accountsAutoMissing = false;
+
+  static const _page = 1000;
+
+  /// Tarik semua baris yang berubah sejak [since], halaman demi halaman.
+  ///
+  /// Baris yang dikirim bersamaan punya `synced_at` yang persis sama, jadi
+  /// batas halaman memakai waktu DAN id supaya tidak ada yang terlewat.
+  /// Mulainya mundur sedikit untuk menangkap kiriman HP lain yang waktu itu
+  /// belum selesai; baris yang sudah ada diabaikan saat digabung.
+  static Future<void> _pull(
+    SupabaseClient c,
+    String table, {
+    required String? since,
+    required Future<void> Function(List<Map<String, dynamic>>) merge,
+    required Future<void> Function(String) done,
+  }) async {
+    final start = since == null
+        ? null
+        : DateTime.parse(since)
+              .toUtc()
+              .subtract(const Duration(seconds: 10))
+              .toIso8601String();
+    String? at, id;
+    while (true) {
+      var q = c.from(table).select();
+      if (at != null) {
+        q = q.or(pageAfter(at, id!));
+      } else if (start != null) {
+        q = q.gt('synced_at', start);
+      }
+      final rows = await q
+          .order('synced_at', ascending: true)
+          .order('id', ascending: true)
+          .limit(_page);
+      if (rows.isEmpty) return;
+      await merge(rows);
+      at = rows.last['synced_at'] as String;
+      id = rows.last['id'] as String;
+      if (rows.length < _page) return done(at);
+    }
+  }
+
+  static String pageAfter(String at, String id) =>
+      'synced_at.gt."$at",and(synced_at.eq."$at",id.gt.$id)';
+
+  /// Cocokkan daftar id dengan server: buang yang sudah dihapus di sana, dan
+  /// ambil lagi ([merge]) yang ternyata belum ada di HP ini.
+  static Future<void> _reconcile(
+    SupabaseClient c,
+    String table, {
+    Future<void> Function(List<Map<String, dynamic>>)? merge,
+  }) async {
+    final before = await LocalDb.instance.syncedIds(table);
+    final remote = <String>{};
+    for (String? last; ;) {
+      var q = c.from(table).select('id');
+      if (last != null) q = q.gt('id', last);
+      final rows = await q.order('id', ascending: true).limit(_page);
+      remote.addAll(rows.map((r) => r['id'] as String));
+      if (rows.length < _page) break;
+      last = rows.last['id'] as String;
+    }
+    // Server kosong total lebih mungkin gangguan daripada disengaja: jangan
+    // sampai seluruh catatan di HP ikut terhapus.
+    if (remote.isEmpty) return;
+    await LocalDb.instance.purge(table, before.difference(remote));
+    if (merge == null) return;
+    final missing = remote.difference(await LocalDb.instance.allIds(table)).toList();
+    for (var i = 0; i < missing.length; i += 100) {
+      await merge(
+        await c
+            .from(table)
+            .select()
+            .inFilter('id', missing.skip(i).take(100).toList()),
+      );
+    }
+  }
 
   /// Sinkron rekening. false = server belum punya tabel rekening.
   static Future<bool> _syncAccounts(
@@ -346,25 +501,19 @@ class SyncService {
                     .toList(),
               );
         }
-        await LocalDb.instance.markAccountsSynced(pending.map((a) => a.id));
+        await LocalDb.instance.markAccountsSynced(pending);
       }
-      final since = await SettingsStore.lastPullAccounts();
-      var q = c.from('accounts').select();
-      if (since != null) q = q.gt('synced_at', since.toUtc().toIso8601String());
-      final rows = await q.order('synced_at').limit(1000);
-      if (rows.isNotEmpty) {
-        await LocalDb.instance.mergeRemoteAccounts(
+      await _pull(
+        c,
+        'accounts',
+        since: (await SettingsStore.lastPullAccounts())?.toUtc().toIso8601String(),
+        merge: (rows) => LocalDb.instance.mergeRemoteAccounts(
           rows.map<Account>((r) => Account.fromRemote(r)).toList(),
-        );
-        await SettingsStore.setLastPullAccounts(
-          DateTime.parse(rows.last['synced_at'] as String),
-        );
-      }
+        ),
+        done: (t) => SettingsStore.setLastPullAccounts(DateTime.parse(t)),
+      );
       if (forceReconcile) {
-        final all = await c.from('accounts').select('id').limit(10000);
-        await LocalDb.instance.removeSyncedAccountsNotIn(
-          all.map((r) => r['id'] as String).toSet(),
-        );
+        await _reconcile(c, 'accounts');
       }
       return true;
     } on PostgrestException catch (e) {
@@ -381,22 +530,15 @@ class SyncService {
     final legacy = await SettingsStore.legacyDebts();
     await LocalDb.instance.importDebts(legacy);
     try {
-      while (true) {
-        final since = await SettingsStore.lastPullDebts();
-        var q = c.from('debts').select();
-        if (since != null) q = q.gt('synced_at', since);
-        final rows = await q.order('synced_at').limit(1000);
-        if (rows.isEmpty) break;
-        await LocalDb.instance.mergeRemoteDebts(
+      await _pull(
+        c,
+        'debts',
+        since: await SettingsStore.lastPullDebts(),
+        merge: (rows) => LocalDb.instance.mergeRemoteDebts(
           rows.map((r) => Debt.rowFromRemote(r)).toList(),
-        );
-        await SettingsStore.setLastPullDebts(
-          DateTime.parse(
-            rows.last['synced_at'] as String,
-          ).toUtc().toIso8601String(),
-        );
-        if (rows.length < 1000) break;
-      }
+        ),
+        done: SettingsStore.setLastPullDebts,
+      );
       final pending = await LocalDb.instance.unsyncedDebts();
       for (var i = 0; i < pending.length; i += 500) {
         final chunk = pending.skip(i).take(500).toList();
@@ -427,22 +569,15 @@ class SyncService {
         ]);
         await LocalDb.instance.markTransfersSynced(chunk);
       }
-      while (true) {
-        final since = await SettingsStore.lastPullTransfers();
-        var q = c.from('transfers').select();
-        if (since != null) q = q.gt('synced_at', since);
-        final rows = await q.order('synced_at').limit(1000);
-        if (rows.isEmpty) break;
-        await LocalDb.instance.mergeRemoteTransfers(
+      await _pull(
+        c,
+        'transfers',
+        since: await SettingsStore.lastPullTransfers(),
+        merge: (rows) => LocalDb.instance.mergeRemoteTransfers(
           rows.map<Transfer>((r) => Transfer.fromRemote(r)).toList(),
-        );
-        await SettingsStore.setLastPullTransfers(
-          DateTime.parse(
-            rows.last['synced_at'] as String,
-          ).toUtc().toIso8601String(),
-        );
-        if (rows.length < 1000) break;
-      }
+        ),
+        done: SettingsStore.setLastPullTransfers,
+      );
       await SettingsStore.setTransfersLocal(false);
     } on PostgrestException catch (e) {
       if (!_isMissingSchema(e)) rethrow;
@@ -461,6 +596,7 @@ class SyncService {
       await SettingsStore.setRefreshToken(
         auth.session?.refreshToken ?? refresh,
       );
+      _remember(auth.session);
       final userId = auth.user?.id;
       if (userId == null) return SyncResult.notLoggedIn;
 
@@ -508,27 +644,22 @@ class SyncService {
           await SettingsStore.setServerOutdated(true);
           await c.from('transactions').upsert(chunk.map(row).toList());
         }
-        await LocalDb.instance.markSynced(chunk.map((t) => t.id));
+        await LocalDb.instance.markSynced(chunk);
       }
 
       // 2) PULL perubahan dari perangkat lain.
       //    `synced_at` diisi server (trigger), jadi kebal beda jam HP.
-      while (true) {
-        final since = await SettingsStore.lastPull();
-        var q = c.from('transactions').select();
-        if (since != null) {
-          q = q.gt('synced_at', since.toUtc().toIso8601String());
-        }
-        final rows = await q.order('synced_at').limit(1000);
-        if (rows.isEmpty) break;
-        await LocalDb.instance.mergeRemote(
-          rows.map<Txn>((r) => Txn.fromRemote(r)).toList(),
-        );
-        await SettingsStore.setLastPull(
-          DateTime.parse(rows.last['synced_at'] as String),
-        );
-        if (rows.length < 1000) break;
-      }
+      Future<void> merge(List<Map<String, dynamic>> rows) =>
+          LocalDb.instance.mergeRemote(
+            rows.map<Txn>((r) => Txn.fromRemote(r)).toList(),
+          );
+      await _pull(
+        c,
+        'transactions',
+        since: (await SettingsStore.lastPull())?.toUtc().toIso8601String(),
+        merge: merge,
+        done: (t) => SettingsStore.setLastPull(DateTime.parse(t)),
+      );
 
       // 3) REKONSILIASI: baris yang dihapus langsung di server (mis. lewat
       //    Table Editor) tidak punya jejak "perubahan", jadi sesekali kita
@@ -536,19 +667,8 @@ class SyncService {
       final lastRec = await SettingsStore.lastReconcile();
       if (forceReconcile ||
           lastRec == null ||
-          DateTime.now().difference(lastRec) > const Duration(minutes: 10)) {
-        final remoteIds = <String>{};
-        const page = 1000;
-        for (var from = 0; ; from += page) {
-          final rows = await c
-              .from('transactions')
-              .select('id')
-              .order('id')
-              .range(from, from + page - 1);
-          remoteIds.addAll(rows.map((r) => r['id'] as String));
-          if (rows.length < page) break;
-        }
-        await LocalDb.instance.removeSyncedNotIn(remoteIds);
+          DateTime.now().difference(lastRec) > const Duration(hours: 12)) {
+        await _reconcile(c, 'transactions', merge: merge);
         await SettingsStore.setLastReconcile(DateTime.now());
       }
 
@@ -566,6 +686,7 @@ class SyncService {
       final code = e.statusCode ?? '';
       if (code == '400' || code == '401' || code == '403') {
         // Sesi dicabut / kedaluwarsa permanen -> minta login ulang.
+        _forgetAccess();
         await SettingsStore.setRefreshToken(null);
         return SyncResult.notLoggedIn;
       }

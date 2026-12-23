@@ -244,7 +244,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   Widget _kpi(String label, String value, Color color) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: T.label(12.5)),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: T.label(12.5))),
         const SizedBox(height: 4),
         FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: T.display(17, color: color))),
       ]);
@@ -396,28 +396,34 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final color = gap >= 0 ? C.mint : C.coral;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(isCurrent ? 'Selisih s.d. hari ini' : 'Selisih akhir bulan',
-                style: T.label(12)),
-            const SizedBox(height: 4),
-            FittedBox(
-              child: Text('${gap >= 0 ? '+' : '−'}${rp(gap.abs())}',
-                  style: T.display(24, color: color)),
-            ),
-          ]),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(isCurrent ? 'Selisih s.d. hari ini' : 'Selisih akhir bulan',
+                  style: T.label(12)),
+              const SizedBox(height: 4),
+              FittedBox(
+                child: Text('${gap >= 0 ? '+' : '−'}${rp(gap.abs())}',
+                    style: T.display(24, color: color)),
+              ),
+            ]),
+            if (ratio != null)
+              Chip2(
+                ratio <= 1
+                    ? '${pct(ratio)} pemasukan terpakai'
+                    : 'Lebih ${pct(ratio - 1)} dari pemasukan',
+                bg: color.withValues(alpha: 0.15),
+                fg: color,
+              ),
+          ],
         ),
-        const SizedBox(width: 10),
-        if (ratio != null)
-          Chip2(
-            ratio <= 1
-                ? '${pct(ratio)} pemasukan terpakai'
-                : 'Lebih ${pct(ratio - 1)} dari pemasukan',
-            bg: color.withValues(alpha: 0.15),
-            fg: color,
-          ),
-      ]),
+      ),
     );
   }
 

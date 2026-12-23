@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../data/categories.dart';
 import '../data/models.dart';
 import '../services/insights.dart';
 import '../state/app_state.dart';
@@ -114,7 +115,12 @@ class CategoryField extends StatelessWidget {
       count.update(t.cat.key, (n) => n + 1, ifAbsent: () => 1);
     }
     final cats = [
-      for (final c in [...expenseCategories, ...incomeCategories, ...debtCategories])
+      for (final c in [
+        ...expenseCategories,
+        ...incomeCategories,
+        ...Categories.custom,
+        ...debtCategories,
+      ])
         if (count.containsKey(c.key) || c.key == selected) c,
     ];
     final id = await showAppSheet<String>(context, (c) {

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/env.dart';
 import '../core/theme.dart';
+import '../data/categories.dart';
 import '../data/db.dart';
 import '../services/holiday_service.dart';
 import '../data/bank_presets.dart';
@@ -67,12 +68,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Ambil ulang tabungan bersama dari server (diam saat offline).
   Future<void> refreshShared() async {
     if (!requiresLogin || await FriendsService.cachedCode() == null) return;
+    final ask = ++_sharedAsk;
     try {
-      sharedGoals = await FriendsService.sharedGoals();
+      final raw = await FriendsService.fetchShared();
+      if (ask != _sharedAsk) return; // ada setoran/permintaan yang lebih baru
+      sharedGoals = await FriendsService.cacheShared(raw);
       notifyListeners();
     } on OnlineError {
       // offline: pakai cache
     }
+  }
+
+  int _sharedAsk = 0;
+
+  /// Setoranku sudah diterima server: tampilkan langsung, lalu cek ulang.
+  Future<void> sharedDeposited(String goal, int amount) async {
+    _sharedAsk++;
+    sharedGoals = await FriendsService.applyDeposit(goal, amount);
+    notifyListeners();
+    unawaited(refreshShared());
   }
   AppMode themeMode = AppMode.dark;
   AppAccent themeAccent = AppAccent.sage;
@@ -366,10 +380,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     transfers = await LocalDb.instance.transfers();
     accountNames = await LocalDb.instance.accountNames();
     transfersLocal = await SettingsStore.transfersLocal();
+    settings = await SettingsStore.load(); // sebelum kata: memuat kategori
     await LearnedWords.load();
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
-    settings = await SettingsStore.load();
     await LocalDb.instance.importDebts(settings.debts);
     debtRows = await LocalDb.instance.debts();
     final cloudDebts = await SettingsStore.debtsInCloud();
@@ -764,6 +778,33 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
+  // ---------- Kategori buatan sendiri ----------
+
+  /// Tambah kategori, atau ubah [old].
+  Future<Category> saveCategory(String name, String icon, TxType type,
+      {Category? old}) async {
+    final clean = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final (list, c) = old == null
+        ? Categories.added(clean, icon, type)
+        : () {
+            final c = old.copyWith(name: clean, iconKey: icon);
+            return ([for (final x in Categories.custom) x.key == c.key ? c : x], c);
+          }();
+    await updateSettings(settings.copyWith(categories: list));
+    return c;
+  }
+
+  /// Yang masih dipakai transaksi hanya disembunyikan, supaya namanya tetap ada.
+  Future<void> deleteCategory(Category c) async {
+    final used = txns.any((t) => t.category == c.key);
+    await updateSettings(settings.copyWith(categories: [
+      for (final x in Categories.custom)
+        if (x.key != c.key) x else if (used) x.copyWith(hidden: true),
+    ]));
+    await LearnedWords.load(); // buang ingatan ke kategori ini
+    notifyListeners();
+  }
+
   // ---------- Utang & piutang ----------
 
   /// Isi tabel utang piutang, tanpa transaksinya (lihat [debts]).
@@ -806,6 +847,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (acc != null) buildDebtOrigin(d, acc.id, at ?? DateTime.now()),
     ]);
     await _debtsChanged();
+  }
+
+  /// Betulkan nominal/keterangan; saldo rekening asalnya ikut menyesuaikan.
+  Future<bool> updateDebt(Debt d, int amount, String note) async {
+    // Pakai catatan terbaru: pembayarannya bisa baru masuk dari HP lain.
+    final cur = debts.where((x) => x.id == d.id).firstOrNull;
+    if (cur == null) return false;
+    final e = editDebt(cur, amount, note, DateTime.now());
+    if (e == null) return false;
+    await LocalDb.instance.saveDebts([e.debt], e.txns);
+    await _debtsChanged();
+    return true;
   }
 
   /// [undoBalance]: hapus juga transaksi asalnya, jadi saldonya kembali.

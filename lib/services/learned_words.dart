@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/categories.dart';
 import '../data/models.dart';
 import 'quick_parser.dart';
 
@@ -73,16 +74,27 @@ class LearnedWords {
     return out.join(' ');
   }
 
+  /// Nama kategori buatan user dikenali tanpa perlu dikoreksi dulu.
+  static List<LearnedWord> get _named => [
+        for (final c in Categories.custom)
+          if (!c.hidden)
+            if ([
+              for (final m in RegExp(r'[a-z]+').allMatches(c.name.toLowerCase())) m[0]!,
+            ] case final words when words.isNotEmpty)
+              LearnedWord(words.join(' '), c.key, strong: true),
+      ];
+
   /// Ingatan yang cocok dengan kalimat. [known]: kamus mengenali sesuatu di
   /// kalimat ini, jadi ingatan yang lemah mengalah.
   static LearnedWord? find(String lower, {required bool known}) {
-    if (items.isEmpty) return null;
+    final all = [..._named, ...items];
+    if (all.isEmpty) return null;
     final said = {
       for (final m in RegExp(r'[a-z]+').allMatches(lower)) m[0]!,
     };
     LearnedWord? best;
     var bestHits = 0;
-    for (final e in items) {
+    for (final e in all) {
       final words = e.words;
       final hits =
           words.where((w) => said.contains(w) || said.contains('${w}nya')).length;
@@ -144,8 +156,8 @@ class LearnedWords {
       (await SharedPreferences.getInstance()).setString(prefsKey, encode());
 
   /// Format yang sama dibaca pop-up widget (QuickParser.kt).
-  static String encode() => jsonEncode([
-        for (final e in items)
+  static String encode({bool forWidget = false}) => jsonEncode([
+        for (final e in [if (forWidget) ..._named, ...items])
           {'k': e.key, 'c': e.category, 't': e.fixType, 's': e.strong, 'i': e.type == TxType.income},
       ]);
 

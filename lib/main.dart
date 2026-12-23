@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -15,6 +16,8 @@ import 'ui/shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Font ikut di dalam aplikasi, tidak diunduh dari server Google.
+  GoogleFonts.config.allowRuntimeFetching = false;
   await initializeDateFormatting('id_ID');
 
   final state = AppState();

@@ -296,10 +296,28 @@ class FriendsService {
 
   static Future<List<Friend>> friends() => SyncService.online((c, _) async {
     final r = await c.rpc('friends_overview');
-    return r is List
-        ? r.map(Friend.fromJson).whereType<Friend>().toList()
-        : const <Friend>[];
+    final list = r is List ? r : const [];
+    // Disimpan supaya layar Teman langsung terisi saat dibuka.
+    await (await SharedPreferences.getInstance())
+        .setString(_friendsKey, jsonEncode(list));
+    return list.map(Friend.fromJson).whereType<Friend>().toList();
   });
+
+  static const _friendsKey = 'friends_cache';
+
+  static Future<List<Friend>> cachedFriends() async =>
+      (await _cachedList(_friendsKey)).map(Friend.fromJson).whereType<Friend>().toList();
+
+  static Future<List<Object?>> _cachedList(String key) async {
+    final raw = (await SharedPreferences.getInstance()).getString(key);
+    if (raw == null) return const [];
+    try {
+      final l = jsonDecode(raw);
+      return l is List ? l : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
 
   /// Kembalikan pesan untuk pengguna.
   static Future<String> request(String code) => SyncService.online((c, _) async {
@@ -326,8 +344,9 @@ class FriendsService {
     ),
   );
 
-  static Future<void> remove(String link) => SyncService.online(
-    (c, _) => c.from('friend_links').delete().eq('id', link),
+  /// Hapus teman. false = ditolak karena masih ada tabungan bersama.
+  static Future<bool> remove(String link) => SyncService.online(
+    (c, _) async => await c.rpc('remove_friend', params: {'p_link': link}) != 'shared',
   );
 
   static Future<void> setShareStats(bool on) => SyncService.online(
@@ -360,30 +379,57 @@ class FriendsService {
     }
   }
 
-  static Future<List<SharedGoal>> sharedGoals() =>
-      SyncService.online((c, _) async {
+  /// Data mentah dari server; simpan dengan [cacheShared].
+  static Future<List<Object?>> fetchShared() => SyncService.online((c, _) async {
         final r = await c.rpc('shared_goals_overview');
-        final list = r is List ? r : const [];
-        // Disimpan untuk Beranda (tetap tampil saat offline).
-        await (await SharedPreferences.getInstance())
-            .setString(_sharedKey, jsonEncode(list));
-        return list.map(SharedGoal.fromJson).whereType<SharedGoal>().toList();
+        return r is List ? r : const [];
       });
 
   static const _sharedKey = 'shared_goals_cache';
 
-  static Future<List<SharedGoal>> cachedShared() async {
-    final raw = (await SharedPreferences.getInstance()).getString(_sharedKey);
-    if (raw == null) return const [];
-    try {
-      final l = jsonDecode(raw);
-      return l is List
-          ? l.map(SharedGoal.fromJson).whereType<SharedGoal>().toList()
-          : const [];
-    } catch (_) {
-      return const [];
-    }
+  /// Disimpan supaya tetap tampil saat offline dan langsung terisi saat dibuka.
+  static Future<List<SharedGoal>> cacheShared(List<Object?> raw) async {
+    await (await SharedPreferences.getInstance()).setString(_sharedKey, jsonEncode(raw));
+    return parseShared(raw);
   }
+
+  static List<SharedGoal> parseShared(List<Object?> raw) =>
+      raw.map(SharedGoal.fromJson).whereType<SharedGoal>().toList();
+
+  static Future<List<SharedGoal>> cachedShared() async =>
+      parseShared(await _cachedList(_sharedKey));
+
+  /// Terapkan setoranku yang sudah diterima server ke data tersimpan, supaya
+  /// angkanya berubah seketika tanpa menunggu data baru.
+  static Future<List<SharedGoal>> applyDeposit(String goal, int amount) async =>
+      cacheShared(withDeposit(await _cachedList(_sharedKey), goal, amount));
+
+  static List<Object?> withDeposit(List<Object?> raw, String goal, int amount) {
+    int n(Object? v) => v is num ? v.toInt() : 0;
+    return [
+      for (final g in raw)
+        if (g is Map && g['id'] == goal)
+          {
+            ...g,
+            'collected': n(g['collected']) + amount,
+            'members': [
+              if (g['members'] is List)
+                for (final m in g['members'] as List)
+                  if (m is Map && m['me'] == true)
+                    {...m, 'total': n(m['total']) + amount}
+                  else
+                    m,
+            ],
+          }
+        else
+          g,
+    ];
+  }
+
+  /// Ganti judul tabungan; semua anggota boleh.
+  static Future<void> rename(String goal, String name) => SyncService.online(
+        (c, _) => c.rpc('rename_shared_goal', params: {'p_goal': goal, 'p_name': name}),
+      );
 
   /// Kembalikan id tabungan yang dibuat.
   static Future<String> createShared({

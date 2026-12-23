@@ -89,6 +89,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       st.reload().then((_) => st.sync(full: true));
       st.checkWidget();
       st.checkUpdate();
+      st.refreshShared();
     } else if (state == AppLifecycleState.paused) {
       st.onPaused();
     }
@@ -116,19 +117,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         backgroundColor: C.bg,
         body: SafeArea(
             bottom: false,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              switchInCurve: Curves.easeOutCubic,
-              transitionBuilder: (c, a) => FadeTransition(
-                opacity: a,
-                child: SlideTransition(
-                  position: Tween(begin: const Offset(0, 0.02), end: Offset.zero)
-                      .animate(a),
-                  child: c,
-                ),
-              ),
-              child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
-            ),
+            // Langsung berganti, tanpa animasi.
+            child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
           ),
         bottomNavigationBar: _NavBar(
           index: tab,
@@ -164,11 +154,17 @@ class _NavBar extends StatelessWidget {
         child: InkResponse(
           onTap: () => onTap(i),
           radius: 40,
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(items[i].$1, size: 23, color: color),
-            const SizedBox(height: 3),
-            Text(items[i].$2, style: T.label(12, color: color)),
-          ]),
+          // Mengecil sendiri bila ukuran huruf HP disetel besar.
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(items[i].$1, size: 23, color: color),
+                const SizedBox(height: 3),
+                Text(items[i].$2, style: T.label(12, color: color)),
+              ]),
+            ),
+          ),
         ),
       ),
     );

@@ -65,6 +65,7 @@ class Debt {
     int? payCount,
     List<Txn>? payments,
     Txn? origin,
+    String? note,
   }) =>
       Debt(
         id: id,
@@ -75,7 +76,7 @@ class Debt {
         payCount: payCount ?? this.payCount,
         payments: payments ?? this.payments,
         origin: origin ?? this.origin,
-        note: note,
+        note: note ?? this.note,
         date: date,
       );
 
@@ -210,17 +211,54 @@ List<DebtPerson> groupDebts(List<Debt> all, DebtKind kind) {
 TxType _originType(DebtKind k) =>
     k == DebtKind.utang ? TxType.income : TxType.expense;
 
+String _originNote(Debt d) =>
+    '${d.kind == DebtKind.utang ? 'Pinjam dari' : 'Dipinjam'} ${d.person}'
+    '${d.note.isEmpty ? '' : ': ${d.note}'}';
+
+/// Yang sudah dibayar menurut catatannya; nominal utang tidak boleh di bawah ini.
+int debtPaidRaw(Debt d) =>
+    d.manualPaid + d.payments.fold(0, (a, t) => a + t.amount);
+
+/// Betulkan nominal/keterangan. Transaksi asalnya ikut diubah supaya saldo
+/// rekening menyesuaikan, dan label "Pelunasan" dibetulkan bila ternyata
+/// belum lunas. null bila nominalnya tidak sah.
+({Debt debt, List<Txn> txns})? editDebt(Debt d, int amount, String note, DateTime now) {
+  if (amount <= 0 || amount > 1000000000000 || amount < debtPaidRaw(d)) return null;
+  final next = d.copyWith(amount: amount, note: note);
+  final o = d.origin;
+  final open = amount > debtPaidRaw(d);
+  return (
+    debt: next,
+    txns: [
+      if (o != null)
+        o.copyWith(
+          amount: amount,
+          // Keterangan transaksi yang sudah diubah sendiri dibiarkan.
+          note: o.note == _originNote(d) ? _originNote(next) : o.note,
+          updatedAt: now,
+          synced: false,
+        ),
+      for (final t in d.payments)
+        if (open && t.note.startsWith('Pelunasan utang'))
+          t.copyWith(
+            note: t.note.replaceFirst('Pelunasan', 'Cicilan'),
+            updatedAt: now,
+            synced: false,
+          ),
+    ],
+  );
+}
+
 /// Transaksi saat utang terjadi: aku berutang = uang masuk ke rekening,
 /// orang berutang = uang keluar dari rekening.
 Txn buildDebtOrigin(Debt d, String accountId, DateTime at) {
   final mine = d.kind == DebtKind.utang;
-  final what = d.note.isEmpty ? '' : ': ${d.note}';
   return Txn(
     id: Debt.originId(d.id),
     type: _originType(d.kind),
     amount: d.amount,
     category: mine ? 'terima_pinjaman' : 'meminjamkan',
-    note: '${mine ? 'Pinjam dari' : 'Dipinjam'} ${d.person}$what',
+    note: _originNote(d),
     occurredAt: at,
     updatedAt: DateTime.now(),
     accountId: accountId,

@@ -319,4 +319,49 @@ void main() {
     expect(days[3].balance, 870000);
     expect(days[4].balance, isNull);
   });
+
+  group('betulkan nominal', () {
+    final at = DateTime(2026, 12, 20);
+    Debt base(DebtKind k, {int manualPaid = 0}) => Debt(
+        id: 'e1', person: 'Andi', kind: k, amount: 50000, manualPaid: manualPaid, date: at);
+
+    test('transaksi asal ikut, jadi saldonya menyesuaikan', () {
+      final d = base(DebtKind.piutang);
+      final o = buildDebtOrigin(d, 'bca', at).copyWith(synced: true);
+      final cur = attachDebtPayments([d], [o]).single;
+      final e = editDebt(cur, 500000, 'Servis', at)!;
+      expect(e.debt.amount, 500000);
+      expect(e.txns.single.id, o.id);
+      expect(e.txns.single.amount, 500000);
+      expect(e.txns.single.synced, false);
+      expect(e.txns.single.note, 'Dipinjam Andi: Servis');
+      final a = Account(id: 'bca', name: 'BCA', opening: 1000000, updatedAt: at);
+      expect(computeBalances([a], e.txns)['bca'], 500000);
+    });
+
+    test('keterangan transaksi yang diubah sendiri tidak ditimpa', () {
+      final d = base(DebtKind.utang);
+      final o = buildDebtOrigin(d, 'bca', at).copyWith(note: 'punyaku');
+      final e = editDebt(attachDebtPayments([d], [o]).single, 60000, 'x', at)!;
+      expect(e.txns.single.note, 'punyaku');
+    });
+
+    test('tidak boleh di bawah yang sudah dibayar', () {
+      final d = base(DebtKind.utang, manualPaid: 20000);
+      expect(editDebt(d, 19999, '', at), isNull);
+      expect(editDebt(d, 0, '', at), isNull);
+      expect(editDebt(d, 20000, '', at)!.debt.settled, true);
+      expect(editDebt(d, 90000, '', at)!.txns, isEmpty);
+    });
+
+    test('pelunasan jadi cicilan bila nominalnya dinaikkan', () {
+      final paid = buildDebtPayment([base(DebtKind.utang)], 'Andi', DebtKind.utang, 50000,
+          accountId: 'bca', at: at);
+      final cur = attachDebtPayments(paid.debts, paid.txns).single;
+      expect(cur.settled, true);
+      final e = editDebt(cur, 80000, '', at)!;
+      expect(e.txns.single.note, startsWith('Cicilan utang'));
+      expect(e.debt.remaining, 30000);
+    });
+  });
 }

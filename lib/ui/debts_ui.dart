@@ -180,7 +180,14 @@ class _DebtsScreenState extends State<DebtsScreen> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(children: [
-          Expanded(flex: 3, child: Text(label, style: T.body(14, color: C.muted))),
+          Expanded(
+            flex: 3,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(label, style: T.body(14, color: C.muted)),
+            ),
+          ),
           const SizedBox(width: 10),
           num(a, style(ca)),
           const SizedBox(width: 14),
@@ -191,7 +198,11 @@ class _DebtsScreenState extends State<DebtsScreen> {
 
     Widget head(String s) => Expanded(
           flex: 4,
-          child: Text(s, textAlign: TextAlign.right, style: T.label(13, color: C.text)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(s, style: T.label(13, color: C.text)),
+          ),
         );
     return Bento(
       child: Column(children: [
@@ -351,6 +362,104 @@ Future<bool?> _askUndo(BuildContext context, AppState st, Debt d) {
   );
 }
 
+Future<bool> _deleteDebt(BuildContext c, AppState st, Debt d) async {
+  // Belum ada yang dibayar: mungkin salah catat, jadi saldonya bisa
+  // dikembalikan.
+  if (d.origin != null && d.paid == 0) {
+    final undo = await _askUndo(c, st, d);
+    if (undo == null) return false;
+    await st.deleteDebt(d, undoBalance: undo);
+    return true;
+  }
+  final ok = await confirmDelete(
+    c,
+    title: 'Hapus catatan ini?',
+    body: '${rp(d.amount)}, ${_date(d.date)}.'
+        '${d.payments.isEmpty && d.origin == null ? '' : ' Transaksinya tetap ada di riwayat dan saldo tidak berubah.'}',
+  );
+  if (ok) await st.deleteDebt(d);
+  return ok;
+}
+
+/// Betulkan nominal atau keterangan yang salah ketik, atau hapus catatannya.
+Future<void> showDebtEdit(BuildContext context, Debt d) async {
+  final st = context.read<AppState>();
+  final m = ScaffoldMessenger.maybeOf(context);
+  final value = TextEditingController(text: _dots(d.amount));
+  final note = TextEditingController(text: d.note);
+  final least = debtPaidRaw(d);
+  final ok = await showAppSheet<bool>(
+    context,
+    (_) => StatefulBuilder(builder: (c, set) {
+      final v = _digits(value.text);
+      final diff = v - d.amount;
+      final low = v < least;
+      final acc = st.accountById(d.origin?.accountId);
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          d.kind == DebtKind.utang ? 'Ubah utang ke ${d.person}' : 'Ubah utang ${d.person}',
+          style: T.display(21),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: value,
+          keyboardType: TextInputType.number,
+          inputFormatters: [RupiahFormatter()],
+          onChanged: (_) => set(() {}),
+          style: T.display(24),
+          decoration: const InputDecoration(labelText: 'Nominal utang', prefixText: 'Rp '),
+        ),
+        const SizedBox(height: 8),
+        if (least > 0)
+          Text(
+            low
+                ? 'Sudah dibayar ${rp(least)}, jadi tidak bisa kurang dari itu.'
+                : v == least
+                    ? 'Lunas dengan nominal ini.'
+                    : 'Sudah dibayar ${rp(least)}, sisa ${rp(v - least)}.',
+            style: T.body(13.5, color: low ? C.coral : C.muted),
+          ),
+        if (diff != 0 && !low && v > 0)
+          if (acc != null)
+            balanceChange(acc.name, st.balances[acc.id] ?? 0,
+                diff * (_incoming(d.kind, false) ? 1 : -1))
+          else
+            Text('Saldo rekening tidak berubah.', style: T.body(13.5, color: C.muted)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: note,
+          maxLength: 60,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (_) => set(() {}),
+          decoration: const InputDecoration(
+              labelText: 'Untuk apa (opsional)', counterText: ''),
+        ),
+        const SizedBox(height: 18),
+        PrimaryButton(
+          'Simpan perubahan',
+          low || v <= 0 || (diff == 0 && note.text.trim() == d.note)
+              ? null
+              : () => Navigator.pop(c, true),
+        ),
+        Center(
+          child: TextButton(
+            onPressed: () async {
+              if (await _deleteDebt(c, st, d) && c.mounted) Navigator.pop(c);
+            },
+            child: Text('Hapus catatan', style: T.body(14.5, color: C.coral)),
+          ),
+        ),
+      ]);
+    }),
+  );
+  if (ok != true) return;
+  final v = _digits(value.text);
+  final saved = await st.updateDebt(d, v, note.text.trim());
+  m?.showSnackBar(SnackBar(
+    content: Text(saved ? 'Diubah jadi ${rp(v)}.' : 'Nominalnya belum bisa disimpan.'),
+  ));
+}
+
 Widget _debtRow(BuildContext c, AppState st, Debt d) {
   final mine = d.kind == DebtKind.utang;
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -373,24 +482,9 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
       ),
       Text(rp(d.amount), style: T.body(15, weight: FontWeight.w600)),
       IconButton(
-        tooltip: 'Hapus catatan',
-        icon: Icon(Icons.delete_outline_rounded, color: C.muted, size: 21),
-        onPressed: () async {
-          // Belum ada yang dibayar: mungkin salah catat, jadi saldonya bisa
-          // dikembalikan.
-          if (d.origin != null && d.paid == 0) {
-            final undo = await _askUndo(c, st, d);
-            if (undo != null) await st.deleteDebt(d, undoBalance: undo);
-            return;
-          }
-          final ok = await confirmDelete(
-            c,
-            title: 'Hapus catatan ini?',
-            body: '${rp(d.amount)}, ${_date(d.date)}.'
-                '${d.payments.isEmpty && d.origin == null ? '' : ' Transaksinya tetap ada di riwayat dan saldo tidak berubah.'}',
-          );
-          if (ok) await st.deleteDebt(d);
-        },
+        tooltip: 'Ubah catatan',
+        icon: Icon(Icons.edit_outlined, color: C.muted, size: 21),
+        onPressed: () => showDebtEdit(c, d),
       ),
     ]),
     for (final t in d.payments)

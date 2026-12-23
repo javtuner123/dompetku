@@ -202,6 +202,9 @@ ThemeData buildTheme() {
   RoundedRectangleBorder round(double r) =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
   return base.copyWith(
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: _QuickFade()},
+    ),
     textTheme: GoogleFonts.plusJakartaSansTextTheme(base.textTheme)
         .apply(bodyColor: C.text, displayColor: C.text),
     filledButtonTheme: FilledButtonThemeData(
@@ -276,4 +279,20 @@ ThemeData buildTheme() {
       shape: round(14),
     ),
   );
+}
+
+/// Perpindahan layar: memudar singkat, tanpa geser atau zoom.
+class _QuickFade extends PageTransitionsBuilder {
+  const _QuickFade();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 120);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 90);
+
+  @override
+  Widget buildTransitions<R>(PageRoute<R> route, BuildContext context,
+          Animation<double> animation, Animation<double> secondary, Widget child) =>
+      FadeTransition(opacity: animation, child: child);
 }

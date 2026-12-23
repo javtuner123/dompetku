@@ -91,7 +91,16 @@ class QuickInputActivity : Activity() {
     private lateinit var error: TextView
     private var sheetPadBottom = 0
 
-    private val list get() = if (income) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats
+    /** Kategori buatan user: (kategori, pemasukan?). */
+    private var ownCats: List<Pair<Cat, Boolean>> = emptyList()
+
+    /** Bawaan lalu buatan user; "Lainnya" tetap paling akhir. */
+    private fun catsOf(inc: Boolean): List<Cat> {
+        val base = if (inc) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats
+        return base.dropLast(1) + ownCats.filter { it.second == inc }.map { it.first } + base.last()
+    }
+
+    private val list get() = catsOf(income)
     private val accent get() = if (income) MINT else LIME
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,7 +126,17 @@ class QuickInputActivity : Activity() {
         } catch (_: Exception) {
             emptyList()
         }
+        ownCats = try {
+            val arr = JSONArray(data.getString("categories_json", "[]") ?: "[]")
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Cat(o.getString("k"), o.getString("n")) to o.optBoolean("i")
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
         defaultAcc = data.getString("default_account", "")?.takeIf { id -> accounts.any { it.id == id } }
+            ?: accounts.firstOrNull()?.id
         accountId = defaultAcc
 
         setContentView(R.layout.quick_input)
@@ -340,8 +359,7 @@ class QuickInputActivity : Activity() {
         val multiView = findViewById<TextView>(R.id.q_multi)
         multiView.visibility = if (isMulti) View.VISIBLE else View.GONE
         multiView.text = multi.joinToString("\n") { m ->
-            val cat = (if (m.income) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats)
-                .firstOrNull { it.key == m.category }?.name ?: m.category
+            val cat = catsOf(m.income).firstOrNull { it.key == m.category }?.name ?: m.category
             "${if (m.income) "+" else "−"}Rp ${WidgetRenderer.formatRp(m.amount ?: 0)}  ·  $cat" +
                 (if (m.note.isNotEmpty()) "  ·  ${m.note}" else "")
         }
@@ -418,8 +436,7 @@ class QuickInputActivity : Activity() {
         if (accounts.isEmpty()) return
         accs.removeAllViews()
         var selView: View? = null
-        val items = accounts.map { Triple(it.id as String?, it.name, it.id == accountId) } +
-            Triple(null, "Tanpa rekening", accountId == null)
+        val items = accounts.map { Triple(it.id, it.name, it.id == accountId) }
         items.forEach { (id, label, sel) ->
             val chip = TextView(this).apply {
                 text = label

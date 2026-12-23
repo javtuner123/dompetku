@@ -62,4 +62,20 @@ void main() {
     expect(old.ownBanks, false);
     expect(old.bankOpen, true);
   });
+
+  test('setoranku langsung terlihat tanpa menunggu server', () {
+    final raw = [
+      {'id': 'g1', 'name': 'Bali', 'target': 1000, 'collected': 300, 'members': [
+        {'user': 'a', 'me': true, 'total': 100},
+        {'user': 'b', 'me': false, 'total': 200},
+      ]},
+      {'id': 'g2', 'name': 'Motor', 'target': 1000, 'collected': 5, 'members': <Object>[]},
+    ];
+    final out = FriendsService.withDeposit(raw, 'g1', 50);
+    final g = out.first as Map;
+    expect(g['collected'], 350);
+    expect([for (final m in g['members'] as List) (m as Map)['total']], [150, 200]);
+    expect(out[1], raw[1]);
+    expect(raw.first['collected'], 300);
+  });
 }

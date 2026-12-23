@@ -190,6 +190,10 @@ class _AuditScreenState extends State<AuditScreen> {
     ]);
   }
 
+  /// Mengecil bila tidak muat, supaya nominal tidak terpotong ke baris baru.
+  static Widget _fit(String s, TextStyle style) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(s, style: style));
+
   Widget _dayRow(DayAudit d) {
     final isSel = sameDay(d.day, selected);
     return InkWell(
@@ -206,27 +210,30 @@ class _AuditScreenState extends State<AuditScreen> {
             ),
           ),
           Expanded(
+            flex: 5,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (d.income > 0)
-                Text('+${rp(d.income)}', style: T.body(13, color: C.mint)),
-              if (d.expense > 0)
-                Text('-${rp(d.expense)}', style: T.body(13, color: C.coral)),
+              if (d.income > 0) _fit('+${rp(d.income)}', T.body(13, color: C.mint)),
+              if (d.expense > 0) _fit('-${rp(d.expense)}', T.body(13, color: C.coral)),
               if (d.loan != 0)
-                Text('${d.loan < 0 ? '-' : '+'}${rp(d.loan.abs())} utang',
-                    style: T.body(13, color: C.muted)),
+                _fit('${d.loan < 0 ? '-' : '+'}${rp(d.loan.abs())} utang',
+                    T.body(13, color: C.muted)),
               if (d.income == 0 && d.expense == 0 && d.loan == 0)
-                Text('Tidak ada transaksi', style: T.body(12.5, color: C.muted)),
+                _fit('Tidak ada transaksi', T.body(12.5, color: C.muted)),
             ]),
           ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('Saldo', style: T.label(11)),
-            Text(
-              rp(d.balance!),
-              style: T.body(14,
-                  weight: FontWeight.w600,
-                  color: d.balance! < 0 ? C.coral : C.text),
-            ),
-          ]),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 4,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('Saldo', style: T.label(11)),
+              _fit(
+                rp(d.balance!),
+                T.body(14,
+                    weight: FontWeight.w600,
+                    color: d.balance! < 0 ? C.coral : C.text),
+              ),
+            ]),
+          ),
         ]),
       ),
     );

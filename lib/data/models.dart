@@ -5,6 +5,7 @@ import '../core/icons.dart';
 import 'package:material_ui/material_ui.dart' show Color, IconData;
 
 import '../core/theme.dart';
+import 'categories.dart';
 
 enum TxType { expense, income }
 
@@ -13,9 +14,18 @@ class Category {
   final String name;
   final Hue hue;
   final TxType type;
-  const Category(this.key, this.name, this.hue, this.type);
 
-  IconData get icon => AppIcons.of(key);
+  /// Khusus kategori buatan user.
+  final String? iconKey;
+  final bool hidden; // sudah dihapus, tetapi masih dipakai transaksi lama
+  const Category(this.key, this.name, this.hue, this.type,
+      {this.iconKey, this.hidden = false});
+
+  Category copyWith({String? name, String? iconKey, bool? hidden}) =>
+      Category(key, name ?? this.name, hue, type,
+          iconKey: iconKey ?? this.iconKey, hidden: hidden ?? this.hidden);
+
+  IconData get icon => AppIcons.of(iconKey ?? key);
   Color get color => hue.color;
 }
 
@@ -49,15 +59,18 @@ const debtCategories = [
 ];
 
 bool isValidCategory(String key, TxType type) =>
-    (type == TxType.expense ? expenseCategories : incomeCategories).any(
-      (c) => c.key == key,
-    );
+    Categories.of(type).any((c) => c.key == key);
 
 Category categoryOf(String key) => [
   ...expenseCategories,
   ...incomeCategories,
   ...debtCategories,
-].firstWhere((c) => c.key == key, orElse: () => expenseCategories.last);
+  ...Categories.custom,
+].firstWhere(
+  (c) => c.key == key,
+  orElse: () =>
+      Categories.isCustom(key) ? Categories.fromKey(key) : expenseCategories.last,
+);
 
 class Txn {
   final String id;

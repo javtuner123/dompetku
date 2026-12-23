@@ -21,10 +21,14 @@ create index if not exists transactions_user_synced_idx
 create index if not exists transactions_user_occurred_idx
   on public.transactions (user_id, occurred_at);
 
--- synced_at selalu diisi server pada setiap insert/update
+-- synced_at selalu diisi server pada setiap insert/update. Kiriman yang lebih
+-- lama dari isi server (mis. HP yang lama offline) tidak menimpa yang baru.
 create or replace function public.touch_synced_at()
 returns trigger language plpgsql as $$
 begin
+  if tg_op = 'UPDATE' and new.updated_at < old.updated_at then
+    return null;
+  end if;
   new.synced_at := now();
   return new;
 end $$;
@@ -222,7 +226,7 @@ drop policy if exists "own links" on public.friend_links;
 create policy "own links" on public.friend_links
   for select to authenticated using (auth.uid() in (requester, addressee));
 drop policy if exists "remove own links" on public.friend_links;
-create policy "remove own links" on public.friend_links
+create policy "remove own links" on public.friend_links -- diperketat di akhir berkas
   for delete to authenticated using (auth.uid() in (requester, addressee));
 
 create or replace function public.are_friends(a uuid, b uuid)
@@ -259,7 +263,10 @@ begin
       returning * into r;
       return r;
     exception when unique_violation then
-      -- kode bentrok: coba lagi
+      -- Profil baru saja dibuat permintaan lain: pakai itu.
+      select * into r from public.friend_profiles where user_id = me;
+      if found then return r; end if;
+      -- selain itu kodenya bentrok: coba lagi
     end;
   end loop;
 end;
@@ -602,3 +609,63 @@ end;
 $$;
 revoke all on function public.set_my_goal_bank(uuid, text) from public, anon;
 grant execute on function public.set_my_goal_bank(uuid, text) to authenticated;
+
+-- =========================================================
+-- Aturan hapus teman & judul tabungan bersama
+-- =========================================================
+create index if not exists shared_goal_members_user on public.shared_goal_members (user_id);
+
+-- Apakah aku dan [p_other] masih punya tabungan bersama?
+create or replace function public.shares_goal_with(p_other uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.shared_goal_members a
+    join public.shared_goal_members b on b.goal_id = a.goal_id
+    where a.user_id = auth.uid() and b.user_id = p_other and p_other <> auth.uid()
+  );
+$$;
+revoke all on function public.shares_goal_with(uuid) from public, anon;
+grant execute on function public.shares_goal_with(uuid) to authenticated;
+
+-- Teman tidak bisa dihapus selama masih ada tabungan bersama, juga dari
+-- aplikasi versi lama yang menghapus langsung ke tabel.
+drop policy if exists "remove own links" on public.friend_links;
+create policy "remove own links" on public.friend_links
+  for delete to authenticated using (
+    auth.uid() in (requester, addressee)
+    and (status <> 'accepted' or not public.shares_goal_with(
+      case when requester = auth.uid() then addressee else requester end))
+  );
+
+create or replace function public.remove_friend(p_link uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  l public.friend_links;
+begin
+  if me is null then raise exception 'not authenticated'; end if;
+  select * into l from public.friend_links
+    where id = p_link and me in (requester, addressee);
+  if not found then return 'ok'; end if;
+  if l.status = 'accepted' and public.shares_goal_with(
+    case when l.requester = me then l.addressee else l.requester end) then
+    return 'shared';
+  end if;
+  delete from public.friend_links where id = p_link;
+  return 'ok';
+end;
+$$;
+revoke all on function public.remove_friend(uuid) from public, anon;
+grant execute on function public.remove_friend(uuid) to authenticated;
+
+-- Judul tabungan boleh diganti semua anggota.
+create or replace function public.rename_shared_goal(p_goal uuid, p_name text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_goal_member(p_goal) then raise exception 'not member'; end if;
+  if btrim(coalesce(p_name, '')) = '' then raise exception 'empty name'; end if;
+  update public.shared_goals set name = left(btrim(p_name), 40) where id = p_goal;
+end;
+$$;
+revoke all on function public.rename_shared_goal(uuid, text) from public, anon;
+grant execute on function public.rename_shared_goal(uuid, text) to authenticated;

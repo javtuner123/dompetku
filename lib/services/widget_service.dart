@@ -19,6 +19,7 @@ import '../core/env.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/db.dart';
+import '../data/categories.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
 import '../data/sync_service.dart';
@@ -92,7 +93,13 @@ class WidgetService {
     final data = <String, String>{
       'balance_line': balanceLine,
       'accounts_json': accJson,
-      'learned_json': LearnedWords.encode(),
+      'categories_json': jsonEncode([
+        for (final t in TxType.values)
+          for (final c in Categories.of(t))
+            if (Categories.isCustom(c.key))
+              {'k': c.key, 'n': c.name, 'i': t == TxType.income},
+      ]),
+      'learned_json': LearnedWords.encode(forWidget: true),
       'default_account': accounts.any((a) => a.id == defAcc)
           ? defAcc!
           : (accounts.isEmpty ? '' : accounts.first.id),
@@ -171,6 +178,7 @@ class WidgetService {
       'balance_line',
       'accounts_json',
       'learned_json',
+      'categories_json',
       'default_account',
     ]) {
       await HomeWidget.saveWidgetData<String>(k, null);
@@ -190,6 +198,7 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
   await initializeDateFormatting('id_ID');
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
+  await SettingsStore.load(); // kategori buatan user
   final now = DateTime.now();
 
   switch (uri.host) {

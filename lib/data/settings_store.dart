@@ -1,10 +1,12 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'categories.dart';
 import 'debts.dart';
+import 'models.dart';
 import 'goals.dart';
 import 'obligations.dart';
 
@@ -22,6 +24,7 @@ class AppSettings {
   /// Penyimpanan lama utang & piutang. Sekarang di tabel debts; ini hanya
   /// salinan untuk profil akun selama server belum punya tabelnya.
   final List<Debt> debts;
+  final List<Category> categories; // buatan user, termasuk yang disembunyikan
 
   // ---- Gaji otomatis ----
   final bool salaryAuto;
@@ -49,6 +52,7 @@ class AppSettings {
     this.goals = const [],
     this.obligations = const [],
     this.debts = const [],
+    this.categories = const [],
     this.salaryAuto = false,
     this.salaryAmount = 0,
     this.salaryDay = 25,
@@ -70,6 +74,7 @@ class AppSettings {
     List<Goal>? goals,
     List<Obligation>? obligations,
     List<Debt>? debts,
+    List<Category>? categories,
     bool? salaryAuto,
     int? salaryAmount,
     int? salaryDay,
@@ -90,6 +95,7 @@ class AppSettings {
         goals: goals ?? this.goals,
         obligations: obligations ?? this.obligations,
         debts: debts ?? this.debts,
+        categories: categories ?? this.categories,
         salaryAuto: salaryAuto ?? this.salaryAuto,
         salaryAmount: salaryAmount ?? this.salaryAmount,
         salaryDay: salaryDay ?? this.salaryDay,
@@ -125,6 +131,7 @@ class AppSettings {
         'goals': [for (final g in goals) g.toJson()],
         'obligations': [for (final o in obligations) o.toJson()],
         'debts': [for (final d in debts) d.toJson()],
+        'categories': Categories.toJson(categories),
         ..._salaryMap.map((k, v) => MapEntry(k, v ?? '')),
       };
 
@@ -145,6 +152,9 @@ class AppSettings {
           ? Obligation.listFromJson(m['obligations'])
           : base.obligations,
       debts: m.containsKey('debts') ? Debt.listFromJson(m['debts']) : base.debts,
+      categories: m.containsKey('categories')
+          ? Categories.fromJson(m['categories'])
+          : base.categories,
       salaryAuto: b('salary_auto', base.salaryAuto),
       salaryAmount: i('salary_amount', base.salaryAmount).clamp(0, 1000000000000),
       salaryDay: i('salary_day', base.salaryDay).clamp(1, 31),
@@ -183,6 +193,7 @@ class SettingsStore {
       goals: _goals(p.getString('goals')),
       obligations: _obligations(p.getString('obligations')),
       debts: _debts(p.getString('debts')),
+      categories: Categories.custom = _categories(p.getString('categories')),
       salaryAuto: p.getBool('salaryAuto') ?? false,
       salaryAmount: p.getInt('salaryAmount') ?? 0,
       salaryDay: p.getInt('salaryDay') ?? 25,
@@ -198,6 +209,15 @@ class SettingsStore {
     if (raw == null) return const [];
     try {
       return Obligation.listFromJson(jsonDecode(raw));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<Category> _categories(String? raw) {
+    if (raw == null) return const [];
+    try {
+      return Categories.fromJson(jsonDecode(raw));
     } catch (_) {
       return const [];
     }
@@ -234,6 +254,8 @@ class SettingsStore {
     await p.setString(
         'obligations', jsonEncode([for (final o in s.obligations) o.toJson()]));
     await p.setString('debts', jsonEncode([for (final d in s.debts) d.toJson()]));
+    Categories.custom = s.categories;
+    await p.setString('categories', jsonEncode(Categories.toJson(s.categories)));
     await p.setBool('salaryAuto', s.salaryAuto);
     await p.setInt('salaryAmount', s.salaryAmount);
     await p.setInt('salaryDay', s.salaryDay);
@@ -442,10 +464,11 @@ class SettingsStore {
   /// Hapus semua data milik user dari perangkat (logout / ganti akun).
   static Future<void> wipeUserData() async {
     final p = await _prefs();
+    Categories.custom = const [];
     for (final k in [
       'name', 'monthlyBudget', 'reminderHour', 'reminderMinute', 'reminderOn',
-      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified', 'debts',
-      'friend_code', 'friend_stats_at', 'shared_goals_cache', 'shared_goal_accounts',
+      'emergencyFund', 'widgetPrivacy', 'profile_dirty', 'onboarded', 'goals', 'obligations', 'obl_notified', 'debts', 'categories',
+      'friend_code', 'friend_stats_at', 'shared_goals_cache', 'shared_goal_accounts', 'friends_cache',
       'salaryAuto', 'salaryAmount', 'salaryDay', 'salaryRule', 'salaryAccount',
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../data/categories.dart';
 import '../data/models.dart';
 import '../services/account_words.dart';
 import '../services/voice_service.dart';
@@ -13,6 +14,7 @@ import '../services/learned_words.dart';
 import '../services/quick_parser.dart';
 import '../services/friends_service.dart' show SharedGoal;
 import '../services/voice_reader.dart';
+import 'categories_ui.dart';
 import 'components.dart';
 import 'debts_ui.dart';
 import '../state/app_state.dart';
@@ -284,11 +286,12 @@ class _AddSheetState extends State<AddSheet> {
   bool get isEdit => widget.editing != null;
   int get amount => int.tryParse(digits) ?? 0;
   List<Category> get cats => [
-    // Pembayaran utang tetap menampilkan kategorinya saat diubah.
+    // Kategori utang atau yang sudah dihapus tetap tampil saat diubah.
     if (isEdit)
-      for (final c in debtCategories)
-        if (c.key == widget.editing!.category && c.type == type) c,
-    ...(type == TxType.expense ? expenseCategories : incomeCategories),
+      if (widget.editing!.cat case final c
+          when c.type == type && !isValidCategory(c.key, type))
+        c,
+    ...Categories.of(type),
   ];
   Color get accent => type == TxType.expense ? C.accent : C.mint;
 
@@ -1127,8 +1130,42 @@ class _AddSheetState extends State<AddSheet> {
             ),
           ),
         ),
+      Semantics(
+        button: true,
+        child: GestureDetector(
+          onTap: _newCategory,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border.all(color: C.faint),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: IconLabel(
+              Icons.add_rounded,
+              'Kategori baru',
+              style: T.label(13, color: C.text),
+            ),
+          ),
+        ),
+      ),
     ],
   );
+
+  Future<void> _newCategory() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final c = await showCategoryEditor(context, type: type);
+    if (c == null || !mounted) return;
+    setState(() {
+      if (type != c.type) {
+        type = c.type;
+        _tabType = c.type;
+        _typeManual = quick.text.trim().isNotEmpty;
+      }
+      category = c.key;
+      _catManual = true;
+    });
+  }
 
   Widget _noteAndDate() => Row(
     children: [
