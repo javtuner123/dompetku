@@ -9,8 +9,11 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../services/insights.dart';
 import '../state/app_state.dart';
+import 'add_sheet.dart';
 import 'audit_screen.dart' show MonthSwitcher;
+import 'category_history.dart';
 import 'components.dart';
+import 'range_sheet.dart';
 
 /// Analisis bulanan: tren 6 bulan, laju pengeluaran, & komposisi kategori.
 class AnalyticsScreen extends StatefulWidget {
@@ -23,12 +26,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   DateTime month = monthStart(DateTime.now());
   int touchedPie = -1;
 
+  /// Hari yang dilihat di "Ke mana uangnya?"; null = sebulan penuh.
+  DateTimeRange? range;
+  TxnFilter filter = const TxnFilter(); // penyaring riwayat transaksi
+
+  void _setMonth(DateTime m) => setState(() {
+        month = m;
+        range = null;
+        touchedPie = -1;
+      });
+
+  void _openHistory(TxnFilter f) => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => CategoryHistoryScreen(f)));
+
   @override
   Widget build(BuildContext context) {
     final st = context.watch<AppState>();
     final ins = st.insights;
     final months = ins.lastMonths(6);
-    final slices = ins.categoryBreakdown(month);
     final mTx = ins.inMonth(month);
     final inc = Insights.sumOf(mTx, TxType.income);
     final exp = Insights.sumOf(mTx, TxType.expense);
@@ -46,7 +61,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         MonthSwitcher(
             month: month,
             canNext: !isCurrent,
-            onChange: (m) => setState(() => month = m)),
+            onChange: _setMonth),
         const SizedBox(height: 14),
 
         Bento(
@@ -99,54 +114,132 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ),
 
         // 3. Komposisi kategori
-        const SectionTitle('Ke mana uangnya?'),
-        Bento(
-          child: slices.isEmpty
-              ? const EmptyState(Icons.donut_large_rounded, 'Belum ada pengeluaran', 'Grafik muncul setelah ada data.')
-              : Column(children: [
-                  SizedBox(
-                    height: 200,
-                    child: Stack(alignment: Alignment.center, children: [
-                      PieChart(PieChartData(
-                        sectionsSpace: 3,
-                        centerSpaceRadius: 62,
-                        pieTouchData: PieTouchData(
-                          touchCallback: (e, r) => setState(() => touchedPie =
-                              (e.isInterestedForInteractions && r?.touchedSection != null)
-                                  ? r!.touchedSection!.touchedSectionIndex
-                                  : -1),
-                        ),
-                        sections: [
-                          for (var i = 0; i < slices.length; i++)
-                            PieChartSectionData(
-                              value: slices[i].amount.toDouble(),
-                              color: slices[i].cat.color,
-                              radius: i == touchedPie ? 34 : 26,
-                              showTitle: false,
-                              cornerRadius: 6,
-                            ),
-                        ],
-                      )),
-                      Column(mainAxisSize: MainAxisSize.min, children: [
-                        if (touchedPie >= 0 && touchedPie < slices.length)
-                          Icon(slices[touchedPie].cat.icon,
-                              size: 24, color: slices[touchedPie].cat.color)
-                        else
-                          Text('Total', style: T.label(12)),
-                        Text(
-                            rpShort(touchedPie >= 0 && touchedPie < slices.length
-                                ? slices[touchedPie].amount
-                                : exp),
-                            style: T.display(20)),
-                      ]),
-                    ]),
-                  ),
-                  const SizedBox(height: 16),
-                  for (final s in slices) _catRow(s),
-                ]),
-        ),
+        ..._whereItWent(st),
+
+        // 4. Riwayat per kategori
+        ..._history(st),
       ],
     );
+  }
+
+  List<Widget> _whereItWent(AppState st) {
+    final today = dayOnly(DateTime.now());
+    final days = range ??
+        DateTimeRange(start: month, end: DateTime(month.year, month.month + 1, 0));
+    final tx = TxnFilter(category: allSpending, range: days).apply(st.txns);
+    final slices =
+        range == null ? st.insights.categoryBreakdown(month) : Insights.breakdownOf(tx);
+    final spent = Insights.sumOf(tx, TxType.expense);
+    final day = DateTimeRange(start: today, end: today);
+    final week = DateTimeRange(
+        start: DateTime(today.year, today.month, today.day - 6), end: today);
+    final custom = range != null && range != day && range != week;
+    void pick(DateTimeRange? r) => setState(() {
+          range = r;
+          touchedPie = -1;
+        });
+    Widget chip(String label, bool on, VoidCallback tap) =>
+        ChoiceChip(label: Text(label), selected: on, onSelected: (_) => tap());
+    return [
+      const SectionTitle('Ke mana uangnya?'),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        chip(monthLabel(month), range == null, () => pick(null)),
+        chip('Hari ini', range == day, () => pick(day)),
+        chip('7 hari terakhir', range == week, () => pick(week)),
+        chip(custom ? rangeLabel(days.start, days.end) : 'Pilih rentang', custom, () async {
+          final r = await pickRange(context, days);
+          if (r != null && mounted) pick(r);
+        }),
+      ]),
+      const SizedBox(height: 10),
+    Bento(
+      child: slices.isEmpty
+          ? const EmptyState(Icons.donut_large_rounded, 'Belum ada pengeluaran', 'Tidak ada yang tercatat di hari itu.')
+          : Column(children: [
+              SizedBox(
+                height: 200,
+                child: Stack(alignment: Alignment.center, children: [
+                  PieChart(PieChartData(
+                    sectionsSpace: 3,
+                    centerSpaceRadius: 62,
+                    pieTouchData: PieTouchData(
+                      touchCallback: (e, r) => setState(() => touchedPie =
+                          (e.isInterestedForInteractions && r?.touchedSection != null)
+                              ? r!.touchedSection!.touchedSectionIndex
+                              : -1),
+                    ),
+                    sections: [
+                      for (var i = 0; i < slices.length; i++)
+                        PieChartSectionData(
+                          value: slices[i].amount.toDouble(),
+                          color: slices[i].cat.color,
+                          radius: i == touchedPie ? 34 : 26,
+                          showTitle: false,
+                          cornerRadius: 6,
+                        ),
+                    ],
+                  )),
+                  Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (touchedPie >= 0 && touchedPie < slices.length)
+                      Icon(slices[touchedPie].cat.icon,
+                          size: 24, color: slices[touchedPie].cat.color)
+                    else
+                      Text('Total', style: T.label(12)),
+                    Text(
+                        rpShort(touchedPie >= 0 && touchedPie < slices.length
+                            ? slices[touchedPie].amount
+                            : spent),
+                        style: T.display(20)),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 16),
+              for (final s in slices) _catRow(s, days),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () => _openHistory(TxnFilter(category: allSpending, range: days)),
+                child: const Text('Lihat semua transaksinya'),
+              ),
+            ]),
+    ),
+      if (range != null)
+        if (Insights.loanNote(tx) case final note?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+            child: Text(note, style: T.body(13, color: C.muted)),
+          ),
+    ];
+  }
+
+  /// Semua transaksi dari bulan apa pun, dengan penyaringnya.
+  List<Widget> _history(AppState st) {
+    final list = filter.apply(st.txns);
+    return [
+      const SectionTitle('Riwayat transaksi'),
+      Text('Dari semua bulan. Saring sesuai yang mau kamu cari.',
+          style: T.body(13.5, color: C.muted)),
+      const SizedBox(height: 10),
+      TxnFilterFields(value: filter, onChanged: (f) => setState(() => filter = f)),
+      const SizedBox(height: 10),
+      Bento(
+        child: list.isEmpty
+            ? const EmptyState(Icons.receipt_long_rounded, 'Tidak ada transaksi',
+                'Coba ganti salah satu filternya.')
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(sumLine(list), style: T.body(15, weight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                for (final t in list.take(5))
+                  TxTile(t, showDate: true, onTap: () => showEditSheet(context, t)),
+                if (list.length > 5)
+                  Center(
+                    child: TextButton(
+                      onPressed: () => _openHistory(filter),
+                      child: Text('Lihat semua ${list.length} transaksi'),
+                    ),
+                  ),
+              ]),
+      ),
+    ];
   }
 
   Widget _kpi(String label, String value, Color color) =>
@@ -165,7 +258,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         Text(s, style: T.label(12)),
       ]);
 
-  Widget _catRow(CatSlice s) => Padding(
+  /// Ketuk untuk melihat transaksinya di hari-hari itu.
+  Widget _catRow(CatSlice s, DateTimeRange days) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openHistory(TxnFilter(category: s.cat.key, range: days)),
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(children: [
           EmojiBadge(s.cat, size: 38),
@@ -207,6 +304,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ]),
           ),
         ]),
+      ),
       );
 
   Widget _barChart(List<MonthTotals> months) {
@@ -256,7 +354,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       barTouchData: BarTouchData(
         touchCallback: (e, r) {
           if (e is FlTapUpEvent && r?.spot != null) {
-            setState(() => month = months[r!.spot!.touchedBarGroupIndex].month);
+            _setMonth(months[r!.spot!.touchedBarGroupIndex].month);
           }
         },
         touchTooltipData: BarTouchTooltipData(

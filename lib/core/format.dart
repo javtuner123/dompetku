@@ -27,6 +27,16 @@ String pct(double v) => '${(v * 100).round()}%';
 
 String dayLabel(DateTime d) => DateFormat('EEEE, d MMM', 'id_ID').format(d);
 String monthLabel(DateTime d) => DateFormat('MMMM yyyy', 'id_ID').format(d);
+/// "23 Des 2026", "20–23 Des 2026", atau "28 Nov – 3 Des 2026".
+String rangeLabel(DateTime a, DateTime b) {
+  String f(String p, DateTime d) => DateFormat(p, 'id_ID').format(d);
+  final end = f('d MMM yyyy', b);
+  if (sameDay(a, b)) return end;
+  if (a.year != b.year) return '${f('d MMM yyyy', a)} – $end';
+  if (a.month != b.month) return '${f('d MMM', a)} – $end';
+  return '${a.day}–$end';
+}
+
 String monthShort(DateTime d) => DateFormat('MMM', 'id_ID').format(d);
 String timeLabel(DateTime d) => DateFormat('HH:mm', 'id_ID').format(d);
 

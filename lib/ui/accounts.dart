@@ -126,7 +126,10 @@ class AccountField extends StatelessWidget {
     required this.onChanged,
     this.noneLabel,
     this.newCash = false,
+    this.showBalance = true,
   });
+
+  final bool showBalance;
 
   static const _newCashLabel = 'Tunai (dibuatkan baru)';
   static const _none = '';
@@ -211,7 +214,7 @@ class AccountField extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (a != null)
+                if (a != null && showBalance)
                   Text(
                     rp(st.balances[a.id] ?? 0),
                     style: T.body(14, color: C.muted),

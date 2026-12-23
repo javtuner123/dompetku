@@ -212,9 +212,13 @@ class Insights {
         return MonthTotals(m, sumOf(tx, TxType.income), sumOf(tx, TxType.expense));
       });
 
-  List<CatSlice> categoryBreakdown(DateTime m) {
-    final tx = inMonth(m).where((t) => t.isSpending);
-    final prev = inMonth(DateTime(m.year, m.month - 1)).where((t) => t.isSpending);
+  List<CatSlice> categoryBreakdown(DateTime m) =>
+      breakdownOf(inMonth(m), inMonth(DateTime(m.year, m.month - 1)));
+
+  /// Pengeluaran per kategori, dibandingkan dengan [before] bila diisi.
+  static List<CatSlice> breakdownOf(Iterable<Txn> txns, [Iterable<Txn> before = const []]) {
+    final tx = txns.where((t) => t.isSpending);
+    final prev = before.where((t) => t.isSpending);
     final total = tx.fold<int>(0, (a, t) => a + t.amount);
     final byCat = <String, int>{};
     for (final t in tx) {
