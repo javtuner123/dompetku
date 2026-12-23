@@ -97,7 +97,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
     final people = groupDebts(st.debts, kind);
     final open = people.where((p) => !p.settled).toList();
     final settled = people.where((p) => p.settled).toList();
-    final total = open.fold(0, (a, p) => a + p.remaining);
 
     return Scaffold(
       backgroundColor: C.bg,
@@ -116,6 +115,10 @@ class _DebtsScreenState extends State<DebtsScreen> {
           children: [
             const BackHeader('Utang & piutang'),
             const SizedBox(height: 12),
+            if (st.debts.isNotEmpty) ...[
+              _recap(st.debts),
+              const SizedBox(height: 20),
+            ],
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<DebtKind>(
@@ -128,18 +131,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 showSelectedIcon: false,
               ),
             ),
-            const SizedBox(height: 24),
-            Text(
-              kind == DebtKind.utang ? 'Yang harus kubayar' : 'Yang belum dikembalikan',
-              style: T.label(13.5),
-            ),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(rp(total), style: T.display(32)),
-            ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             if (open.isEmpty)
               EmptyState(
                 Icons.handshake_rounded,
@@ -159,6 +151,58 @@ class _DebtsScreenState extends State<DebtsScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Total, yang sudah dibayar, dan sisanya untuk kedua arah.
+  Widget _recap(List<Debt> all) {
+    final mine = debtTotals(all, DebtKind.utang);
+    final theirs = debtTotals(all, DebtKind.piutang);
+    Widget num(int v, TextStyle style) => Expanded(
+          flex: 4,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(rp(v), style: style),
+          ),
+        );
+    Widget row(String label, int a, int b, {Color? ca, Color? cb, bool strong = false}) {
+      TextStyle style(Color? c) => T.body(strong ? 16 : 14.5,
+          weight: strong ? FontWeight.w700 : FontWeight.w500, color: c ?? C.text);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(children: [
+          Expanded(flex: 3, child: Text(label, style: T.body(14, color: C.muted))),
+          const SizedBox(width: 10),
+          num(a, style(ca)),
+          const SizedBox(width: 14),
+          num(b, style(cb)),
+        ]),
+      );
+    }
+
+    Widget head(String s) => Expanded(
+          flex: 4,
+          child: Text(s, textAlign: TextAlign.right, style: T.label(13, color: C.text)),
+        );
+    return Bento(
+      child: Column(children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          const Spacer(flex: 3),
+          const SizedBox(width: 10),
+          head('Aku berutang'),
+          const SizedBox(width: 14),
+          head('Orang berutang'),
+        ]),
+        const SizedBox(height: 4),
+        row('Total', mine.total, theirs.total),
+        row('Terbayar', mine.paid, theirs.paid),
+        Divider(height: 10, color: C.stroke),
+        row('Sisa', mine.remaining, theirs.remaining,
+            ca: mine.remaining > 0 ? C.coral : null,
+            cb: theirs.remaining > 0 ? C.mint : null,
+            strong: true),
+      ]),
     );
   }
 
@@ -551,6 +595,10 @@ Future<bool> showDebtEditor(
   final v = _digits(value.text);
   final nt = note.text.trim();
   if (ok != true || n.isEmpty || v <= 0 || v > 1000000000000) return false;
+  if (!pay && st.debts.length >= Debt.maxItems) {
+    m?.showSnackBar(const SnackBar(content: Text(_full)));
+    return false; // form catat tetap terbuka, tulisannya tidak hilang
+  }
   final into = await _realAccount(st, acc);
   final msg = pay
       ? await payDebtIntent(st, k, n, v, accountId: into, at: at)
@@ -558,6 +606,9 @@ Future<bool> showDebtEditor(
   m?.showSnackBar(SnackBar(content: Text(msg)));
   return true;
 }
+
+const _full = 'Belum tersimpan: daftar penuh (${Debt.maxItems} catatan). '
+    'Hapus catatan lunas yang tidak diperlukan dulu.';
 
 /// Simpan utang/piutang baru; kembalikan pesan untuk pengguna.
 Future<String> saveDebtIntent(AppState st, DebtKind k, String person, int amount,
@@ -574,7 +625,7 @@ Future<String> saveDebtIntent(AppState st, DebtKind k, String person, int amount
     accountId: accountId,
     at: at,
   );
-  if (!ok) return 'Daftar penuh (${Debt.maxItems}). Hapus catatan yang sudah lunas dulu.';
+  if (!ok) return _full;
   final acc = st.accountById(accountId);
   return k == DebtKind.utang
       ? 'Tercatat: utang ke $person ${rp(amount)}'

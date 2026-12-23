@@ -123,6 +123,18 @@ class DebtPerson {
   bool get settled => remaining == 0;
 }
 
+/// Rekap satu arah, termasuk yang sudah lunas.
+typedef DebtTotals = ({int total, int paid, int remaining});
+
+DebtTotals debtTotals(List<Debt> all, DebtKind kind) {
+  final list = all.where((d) => d.kind == kind);
+  return (
+    total: list.fold(0, (a, d) => a + d.amount),
+    paid: list.fold(0, (a, d) => a + d.paid),
+    remaining: list.fold(0, (a, d) => a + d.remaining),
+  );
+}
+
 List<DebtPerson> groupDebts(List<Debt> all, DebtKind kind) {
   final map = <String, List<Debt>>{};
   for (final d in all.where((d) => d.kind == kind)) {

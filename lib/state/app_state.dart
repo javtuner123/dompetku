@@ -779,13 +779,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (i >= 0) {
       list[i] = d;
     } else {
-      if (list.length >= Debt.maxItems) {
-        // buang yang sudah lunas paling lama dulu
-        final done = {for (final x in debts) if (x.settled) x.id};
-        final j = list.indexWhere((x) => done.contains(x.id));
-        if (j < 0) return false;
-        list.removeAt(j);
-      }
+      // Riwayat yang sudah lunas tidak pernah dibuang diam-diam.
+      if (list.length >= Debt.maxItems) return false;
       list.add(d);
     }
     final acc = accountById(accountId);

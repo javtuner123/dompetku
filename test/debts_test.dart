@@ -265,6 +265,19 @@ void main() {
     expect(Insights.loanNote([txns.first]), isNull);
   });
 
+  test('rekap memuat yang sudah lunas', () {
+    final at = DateTime(2026, 12, 1);
+    Debt d(String id, DebtKind k, int a, int paid) =>
+        Debt(id: id, person: id, kind: k, amount: a, manualPaid: paid, date: at);
+    final all = [
+      d('a', DebtKind.utang, 500000, 150000),
+      d('b', DebtKind.utang, 100000, 100000),
+      d('c', DebtKind.piutang, 50000, 0),
+    ];
+    expect(debtTotals(all, DebtKind.utang), (total: 600000, paid: 250000, remaining: 350000));
+    expect(debtTotals(all, DebtKind.piutang), (total: 50000, paid: 0, remaining: 50000));
+  });
+
   test('saldo per hari = saldo kemarin + masuk − keluar', () {
     Txn tx(String id, int a, DateTime at, TxType t) =>
         Txn(id: id, type: t, amount: a, category: 'makan', occurredAt: at, updatedAt: at);
