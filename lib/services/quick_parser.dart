@@ -1,4 +1,5 @@
 import '../data/models.dart';
+import 'account_words.dart';
 import 'date_words.dart';
 import 'learned_words.dart';
 
@@ -19,6 +20,12 @@ class QuickParse {
 
   /// Tanggal yang disebut (mis. "kemarin"), atau null.
   final DateTime? date;
+
+  /// Menyebut cash/tunai, tetapi belum ada rekening tunai.
+  final bool newCash;
+
+  /// Catatan sebelum kata "makan/beli/..." di depannya dibuang.
+  final String said;
   const QuickParse({
     this.amount,
     required this.type,
@@ -29,19 +36,23 @@ class QuickParse {
     this.accountId,
     this.typeDetected = false,
     this.date,
-  });
+    this.newCash = false,
+    String? said,
+  }) : said = said ?? note;
 
   QuickParse withDate(DateTime? d) => QuickParse(
-        amount: amount,
-        type: type,
-        category: category,
-        note: note,
-        expenseCategory: expenseCategory,
-        incomeCategory: incomeCategory,
-        accountId: accountId,
-        typeDetected: typeDetected,
-        date: d,
-      );
+    amount: amount,
+    type: type,
+    category: category,
+    note: note,
+    expenseCategory: expenseCategory,
+    incomeCategory: incomeCategory,
+    accountId: accountId,
+    typeDetected: typeDetected,
+    date: d,
+    newCash: newCash,
+    said: said,
+  );
 
   String categoryFor(TxType t) =>
       t == TxType.income ? incomeCategory : expenseCategory;
@@ -78,6 +89,14 @@ class QuickParser {
       'tiket kereta', 'tiket bus', 'tiket kapal', 'whoosh', 'bagasi',
       'rental mobil', 'sewa mobil', 'sewa motor', 'spooring', 'balancing',
       'tambal', 'jas hujan', 'parkiran',
+      // tambahan
+      'pertamini', 'isi angin', 'angin ban', 'oli mesin', 'ganti kampas',
+      'kampas', 'busi', 'rantai motor', 'gir', 'karburator', 'cuci helm',
+      'ojek pangkalan', 'zendo', 'nebeng', 'tebengan', 'shuttle', 'bus malam',
+      'terminal', 'bandara', 'stasiun', 'kereta cepat', 'lion air',
+      'garuda', 'citilink', 'airasia', 'batik air', 'parkir motor',
+      'parkir mobil', 'parkir inap', 'valet', 'tilang elektronik', 'kir',
+      'sim', 'bpkb', 'balik nama', 'towing', 'charger mobil',
     ],
     'makan': [
       'makan',
@@ -128,6 +147,25 @@ class QuickParser {
       'bukber', 'sahur', 'takjil', 'angkringan', 'food court', 'foodcourt',
       'kantin', 'hokben', 'richeese', 'solaria', 'sembako', 'pasar', 'dapur',
       'mcdonald', 'dominos', 'makanan',
+      // tambahan
+      'molen', 'risol', 'risoles', 'pastel', 'lumpia', 'lemper', 'arem-arem',
+      'bakwan', 'tahu isi', 'tahu bulat', 'tahu walik', 'tempe mendoan',
+      'mendoan', 'gacoan', 'mie gacoan', 'wingstop', 'chicken', 'ayam geprek',
+      'ayam bakar', 'ayam goreng', 'nasi bakar', 'nasi campur', 'nasi box',
+      'nasi kotak', 'nasi rames', 'nasi liwet', 'nasi pecel', 'nasi telur',
+      'mi goreng', 'mie goreng', 'mi rebus', 'mie rebus', 'mi instan',
+      'mie instan', 'capcay', 'fuyunghai', 'cah kangkung', 'kangkung', 'opor',
+      'gulai', 'gule', 'semur', 'tongseng', 'tengkleng', 'sate padang', 'coto',
+      'konro', 'papeda', 'pindang', 'sosis', 'nugget', 'kornet', 'sarden',
+      'kentang', 'spaghetti', 'pasta', 'sandwich', 'salad', 'udang', 'cumi',
+      'kepiting', 'kerang', 'gurame', 'bandeng', 'asin',
+      'marugame', 'yoshinoya', 'sushi tei', 'burger king', 'carls jr', 'texas',
+      'recheese', 'a&w', 'warteg bahari', 'warmindo', 'burjo', 'rumah makan',
+      'makan bareng', 'prasmanan', 'santap', 'maksi', 'brunch', 'bento',
+      'onigiri', 'udon', 'gyoza', 'bulgogi', 'tteokbokki', 'toppoki', 'shabu',
+      'suki', 'barbeque', 'bbq', 'grill', 'pepes', 'botok', 'urap', 'lalapan',
+      'sayuran', 'tomat', 'wortel', 'kol', 'bayam', 'tepung', 'gula', 'garam',
+      'kecap', 'saus', 'mentega', 'keju',
     ],
     'kopi': [
       'kopi',
@@ -155,6 +193,20 @@ class QuickParser {
       'air minum', 'aqua', 'minuman', 'donat', 'jco', 'dunkin', 'kopken',
       'seblak', 'cireng', 'cilok', 'pisang goreng', 'keripik', 'permen',
       'coklat', 'cokelat', 'cake', 'croissant', 'rokok', 'vape',
+      // tambahan
+      'pisang molen', 'risoles mayo', 'cimol', 'basreng', 'makaroni', 'cuanki',
+      'corndog', 'takoyaki', 'odading', 'cakwe', 'onde-onde', 'klepon',
+      'kue lapis', 'bolu', 'brownies', 'puding', 'dessert', 'gelato',
+      'ice cream', 'es campur', 'es doger', 'es cendol', 'cendol', 'dawet',
+      'es kelapa', 'kelapa muda', 'es kopi', 'kopi susu', 'espresso', 'mocha',
+      'caramel', 'teh botol', 'teh pucuk', 'es teh manis', 'milk tea',
+      'bubble tea', 'yakult', 'teh kotak', 'sprite', 'coca cola', 'cola',
+      'fanta', 'pocari', 'soda', 'sirup', 'chiki', 'biskuit', 'wafer',
+      'kacang', 'kuaci', 'popcorn', 'rujak', 'asinan', 'manisan', 'kerupuk',
+      'peyek', 'martabak mini', 'cireng rujak', 'tteokpokki', 'fore', 'tomoro',
+      'point coffee', 'kopi tuku', 'excelso', 'esteh indonesia',
+      'kfc coffee', 'nyemil', 'ngemil', 'rokok elektrik', 'liquid', 'korek',
+      'sampoerna', 'marlboro', 'djarum',
     ],
     'belanja': [
       'belanja',
@@ -204,6 +256,26 @@ class QuickParser {
       'hypermart', 'superindo', 'transmart', 'potong rambut', 'cukur',
       'pangkas rambut', 'barbershop', 'salon', 'creambath', 'jahit', 'permak',
       'servis hp', 'service hp', 'servis laptop', 'service laptop',
+      // tambahan
+      'kado diri', 'baju anak', 'daleman', 'kaos kaki', 'celana dalam', 'bra',
+      'beha', 'sarung', 'mukena', 'peci', 'sajadah', 'ikat pinggang', 'dompet',
+      'sepatu olahraga', 'sneakers', 'sendal', 'jeans', 'sweater', 'hoodie',
+      'rok', 'blouse', 'toner', 'serum', 'moisturizer', 'facial wash',
+      'sabun muka', 'shampoo', 'conditioner', 'sabun cuci', 'pewangi', 'rinso',
+      'sunlight', 'tissue', 'kapas', 'cotton bud', 'gunting', 'piring',
+      'gelas', 'sendok', 'wajan', 'kompor', 'dispenser', 'galon kosong',
+      'magicom', 'rice box', 'tupperware', 'botol minum', 'tumbler', 'payung',
+      'baterai', 'senter', 'colokan', 'stop kontak', 'lem', 'paku',
+      'cat tembok', 'kunci', 'gembok', 'kasir', 'tablet', 'ipad', 'iphone',
+      'samsung', 'xiaomi', 'smartwatch', 'flashdisk', 'harddisk', 'ssd',
+      'monitor', 'printer', 'tinta printer', 'kamera', 'tripod', 'sheglam',
+      'wardah', 'skintific', 'guardian', 'watsons', 'mr diy', 'ace hardware',
+      'matahari', 'ramayana', 'hnm', 'h&m', 'thrift', 'preloved', 'lotte',
+      'yogya', 'griya', 'circle k', 'alfamidi', 'lawson', 'family mart',
+      'warung kelontong', 'kelontong', 'potong kuku', 'cat rambut',
+      'smoothing', 'manicure', 'laundry sepatu', 'cuci sepatu',
+      'vaksin kucing', 'whiskas', 'royal canin', 'tanaman hias', 'pupuk',
+      'pot bunga', 'buket',
     ],
     'tagihan': [
       'listrik',
@@ -244,6 +316,20 @@ class QuickParser {
       'canva', 'cuci baju', 'laundri', 'londri', 'servis ac', 'service ac',
       'cuci ac', 'spaylater', 'kredivo', 'akulaku', 'cicil', 'nyicil',
       'pinjol',
+      // tambahan
+      'token pln', 'bayar pln', 'air minum isi ulang', 'isi ulang galon',
+      'isi galon', 'air galon', 'myrepublic', 'iconnet', 'oxygen', 'cbn',
+      'orbit', 'by u', 'byu', 'telkom', 'indosat', 'im3', 'axis', 'xl',
+      'paketan', 'kuotaan', 'isi pulsa', 'beli pulsa', 'voucher internet',
+      'iuran rt', 'iuran warga', 'kas rt', 'kas kelas', 'uang kas',
+      'parkir bulanan', 'sewa kos', 'sewa rumah', 'bayar kos',
+      'bayar kontrakan', 'cicilan motor', 'cicilan mobil', 'cicilan rumah',
+      'cicilan hp', 'kartu kredit', 'bayar cc', 'home credit',
+      'shopee paylater', 'gopaylater', 'gopay later', 'adira', 'fif', 'baf',
+      'bunga pinjaman', 'premi', 'prudential', 'bpjs kesehatan',
+      'bpjs ketenagakerjaan', 'chatgpt', 'google drive', 'google storage',
+      'microsoft', 'adobe', 'capcut', 'pajak rumah', 'administrasi',
+      'biaya layanan',
     ],
     'hiburan': [
       'nonton',
@@ -275,6 +361,19 @@ class QuickParser {
       'museum', 'villa', 'penginapan', 'airbnb', 'traveloka', 'oleh-oleh',
       'oleh oleh', 'komik', 'novel', 'mancing', 'hobi', 'pijat', 'pijit',
       'spa', 'refleksi',
+      // tambahan
+      'nobar', 'sewa lapangan', 'lapangan', 'tiket bola', 'bola', 'basket',
+      'tenis', 'golf', 'gokart', 'waterpark', 'waterboom', 'kolam renang',
+      'berenang', 'ancol', 'taman mini', 'tmii', 'taman safari', 'snorkeling',
+      'diving', 'hiking', 'naik gunung', 'mendaki', 'pendakian', 'sewa tenda',
+      'tenda', 'glamping', 'jalan-jalan', 'jalan jalan', 'healing', 'piknik',
+      'mudik', 'clubbing', 'bar', 'bir', 'party', 'pesta', 'festival',
+      'pameran', 'teater', 'photobox', 'foto studio', 'studio foto',
+      'escape room', 'warnet', 'rental ps', 'ps5', 'nintendo', 'genshin',
+      'free fire', 'pubg', 'valorant', 'gacha', 'weekly pass', 'mabar',
+      'langganan netflix', 'youtube', 'bstation', 'catchplay', 'apple music',
+      'joox', 'webtoon', 'kuteks', 'mainan game', 'action figure', 'lego',
+      'puzzle', 'kartu pokemon', 'sauna', 'massage', 'kerokan', 'bekam',
     ],
     'kesehatan': [
       'obat',
@@ -297,6 +396,17 @@ class QuickParser {
       'cabut gigi', 'tambal gigi', 'softlens', 'minyak kayu putih',
       'tolak angin', 'paracetamol', 'panadol', 'plester', 'jamu', 'suplemen',
       'psikolog', 'terapi', 'optik', 'yoga', 'pilates',
+      // tambahan
+      'obat batuk', 'obat pusing', 'obat maag', 'promag', 'bodrex', 'paramex',
+      'komix', 'antangin', 'betadine', 'hansaplast', 'perban', 'salep',
+      'balsem', 'koyo', 'freshcare', 'insto', 'tetes mata', 'antibiotik',
+      'rawat jalan', 'igd', 'ugd', 'kontrol dokter', 'konsultasi dokter',
+      'halodoc', 'alodokter', 'medical check up', 'mcu', 'cek gula',
+      'cek kolesterol', 'fisioterapi', 'akupuntur', 'khitan', 'sunat',
+      'melahirkan', 'persalinan', 'kontrasepsi', 'kb', 'test pack', 'testpack',
+      'alat kesehatan', 'tensimeter', 'termometer', 'kursi roda',
+      'kacamata minus', 'protein', 'whey', 'zumba', 'membership gym',
+      'multivitamin', 'minyak telon', 'minyak angin', 'kayu putih',
     ],
     'pendidikan': [
       'buku',
@@ -319,6 +429,16 @@ class QuickParser {
       'pelatihan', 'training', 'seragam', 'pensil', 'pulpen', 'bolpen',
       'photocopy', 'foto copy', 'fotocopy', 'ngeprint', 'jilid', 'ujian',
       'daftar ulang', 'paud', 'pesantren', 'ngaji',
+      // tambahan
+      'buku tulis', 'buku pelajaran', 'lks', 'tas sekolah', 'sepatu sekolah',
+      'uang gedung', 'uang pangkal', 'uang semester', 'uang ujian',
+      'uang praktikum', 'praktikum', 'kkn', 'ppl', 'magang',
+      'laminating', 'scan', 'ebook', 'e-book', 'gramedia', 'zenius',
+      'ruangguru', 'quipper', 'coursera', 'skillshare', 'duolingo',
+      'les privat', 'les renang', 'les musik', 'les inggris',
+      'kursus mengemudi', 'mengaji', 'tpa', 'tk', 'penggaris', 'penghapus',
+      'spidol', 'binder', 'map', 'kertas', 'hvs', 'study tour', 'karyawisata',
+      'ekskul', 'pramuka',
     ],
     'keluarga': [
       'orang tua',
@@ -351,12 +471,46 @@ class QuickParser {
       'takziah', 'pengamen', 'pengemis', 'angpao', 'angpau', 'santunan',
       'wakaf', 'perpuluhan', 'kolekte', 'jajan anak', 'uang jajan anak',
       'pacar',
+      // tambahan
+      'buat ibu', 'buat bapak', 'uang ibu', 'uang bapak', 'uang belanja istri',
+      'uang saku', 'uang saku anak', 'jajan adik', 'susu formula', 'sufor',
+      'mpasi', 'perlengkapan bayi', 'stroller', 'bayi', 'popok anak',
+      'baby sitter', 'babysitter', 'art', 'asisten rumah tangga',
+      'kondangan nikah', 'nikahan', 'sumbangan nikah', 'uang duka', 'melayat',
+      'layat', 'jenguk', 'besuk', 'parsel', 'hampers', 'thr keluarga',
+      'thr ponakan', 'fitrah', 'zakat fitrah', 'zakat mal', 'fidyah',
+      'infaq masjid', 'kotak amal', 'masjid', 'gereja', 'persembahan',
+      'sesajen', 'yatim', 'panti', 'bantuan', 'kitabisa', 'tasyakuran',
+      'syukuran', 'selamatan', 'tahlilan', 'ulang tahun', 'kue ulang tahun',
+      'gebetan', 'kencan',
     ],
   };
 
   static const incomeKeywords = <String, List<String>>{
-    'gaji': ['gaji', 'gajian', 'salary', 'thr', 'upah',
-      'lembur', 'uang lembur', 'tunjangan', 'payroll', 'gaji pokok',
+    'gaji': [
+      'gaji',
+      'gajian',
+      'salary',
+      'thr',
+      'upah',
+      'lembur',
+      'uang lembur',
+      'tunjangan',
+      'payroll',
+      'gaji pokok',
+      'gaji bulanan',
+      'gaji mingguan',
+      'gaji harian',
+      'uang makan kantor',
+      'uang transport kantor',
+      'uang dinas',
+      'sppd',
+      'rapel',
+      'pesangon',
+     
+      'dana pensiun',
+      'gaji ke 13',
+      'gaji 13',
     ],
     'freelance': [
       'freelance',
@@ -369,10 +523,40 @@ class QuickParser {
       'job',
       'side job',
       'ngajar',
-      'honorarium', 'bayaran', 'bayaran proyek',
+      'honorarium',
+      'bayaran',
+      'bayaran proyek',
+      'dp proyek',
+      'pelunasan proyek',
+      'orderan',
+      'endorse',
+      'endorsement',
+      'adsense',
+     
+      'narasumber',
+      'ngelesin',
+      'job foto',
+      'hasil ngojek',
+      'narik ojol',
+      'hasil ojol',
+      'borongan',
     ],
-    'bonus': ['bonus', 'insentif', 'komisi', 'reward',
-      'tip', 'tips', 'hadiah lomba',
+    'bonus': [
+      'bonus',
+      'insentif',
+      'komisi',
+      'reward',
+      'tip',
+      'tips',
+      'hadiah lomba',
+      'uang kaget',
+      'menang lomba',
+      'hadiah undian',
+      'giveaway',
+      'give away',
+      'doorprize',
+      'bonus tahunan',
+      'bonus target',
     ],
     'investasi': [
       'dividen',
@@ -385,7 +569,21 @@ class QuickParser {
       'untung',
       'crypto',
       'kripto',
-      'kupon', 'deposito', 'bagi hasil', 'capital gain',
+      'kupon',
+      'deposito',
+      'bagi hasil',
+      'capital gain',
+      'sbn',
+      'obligasi',
+      'imbal hasil',
+      'reksa dana',
+     
+      'jual saham',
+      'jual emas',
+      'bunga bank',
+      'bunga deposito',
+      'staking',
+      'trading',
     ],
     'masuk_lain': [
       'refund',
@@ -396,7 +594,30 @@ class QuickParser {
       'pemasukan',
       'kembalian',
       'pinjaman masuk',
-      'warisan', 'hasil jual', 'kiriman', 'transferan', 'sisa uang',
+      'warisan',
+      'hasil jual',
+      'kiriman',
+      'transferan',
+      'sisa uang',
+      'uang kembali',
+      'balikan uang',
+      'refund shopee',
+      'uang sewa',
+      'hasil sewa',
+      'hasil panen',
+      'hasil dagang',
+     
+      'omzet',
+      'omset',
+     
+      'bansos',
+      'blt',
+      'beasiswa',
+      'uang saku dari',
+      'klaim asuransi',
+      'jual motor',
+      'jual hp',
+      'jual barang',
     ],
   };
 
@@ -490,44 +711,137 @@ class QuickParser {
 
   /// Orang yang wajar mengirim uang: "ibu transfer 200 ribu" = uang masuk.
   static const people = <String>[
-    'ibu', 'mama', 'mamah', 'mami', 'emak', 'bunda', 'bapak', 'papa', 'papah',
-    'ayah', 'abah', 'kakak', 'adik', 'adek', 'abang', 'om', 'tante', 'paman',
-    'bibi', 'nenek', 'kakek', 'istri', 'suami', 'anak', 'pacar', 'mertua',
-    'ponakan', 'keponakan', 'sepupu', 'ortu', 'teman', 'temen', 'kawan',
-    'sahabat', 'saudara', 'bos', 'atasan', 'kantor', 'klien', 'client',
-    'pelanggan', 'pembeli', 'customer', 'tetangga', 'orang',
+    'ibu',
+    'mama',
+    'mamah',
+    'mami',
+    'emak',
+    'bunda',
+    'bapak',
+    'papa',
+    'papah',
+    'ayah',
+    'abah',
+    'kakak',
+    'adik',
+    'adek',
+    'abang',
+    'om',
+    'tante',
+    'paman',
+    'bibi',
+    'nenek',
+    'kakek',
+    'istri',
+    'suami',
+    'anak',
+    'pacar',
+    'mertua',
+    'ponakan',
+    'keponakan',
+    'sepupu',
+    'ortu',
+    'teman',
+    'temen',
+    'kawan',
+    'sahabat',
+    'saudara',
+    'bos',
+    'atasan',
+    'kantor',
+    'klien',
+    'client',
+    'pelanggan',
+    'pembeli',
+    'customer',
+    'tetangga',
+    'orang',
   ];
 
   /// Kata yang pasti bukan nama pengirim.
   static const notNames = <String>[
-    'aku', 'saya', 'gue', 'gw', 'gua', 'kami', 'kita', 'mau', 'buat', 'untuk',
-    'beli', 'bayar', 'uang', 'duit', 'dana', 'total', 'biaya', 'habis', 'lupa',
-    'lagi', 'juga', 'ini', 'itu', 'yang', 'di', 'ke', 'dari', 'pakai', 'minta',
-    'tolong', 'catat', 'hari', 'sama', 'dengan', 'terima', 'dapat', 'masuk',
-    'keluar', 'pulang', 'pergi', 'online', 'bank', 'atm', 'rekening', 'saldo',
-    'pindah', 'sudah', 'udah', 'abis', 'baru', 'barusan', 'tadi',
+    'aku',
+    'saya',
+    'gue',
+    'gw',
+    'gua',
+    'kami',
+    'kita',
+    'mau',
+    'buat',
+    'untuk',
+    'beli',
+    'bayar',
+    'uang',
+    'duit',
+    'dana',
+    'total',
+    'biaya',
+    'habis',
+    'lupa',
+    'lagi',
+    'juga',
+    'ini',
+    'itu',
+    'yang',
+    'di',
+    'ke',
+    'dari',
+    'pakai',
+    'minta',
+    'tolong',
+    'catat',
+    'hari',
+    'sama',
+    'dengan',
+    'terima',
+    'dapat',
+    'masuk',
+    'keluar',
+    'pulang',
+    'pergi',
+    'online',
+    'bank',
+    'atm',
+    'rekening',
+    'saldo',
+    'pindah',
+    'sudah',
+    'udah',
+    'abis',
+    'baru',
+    'barusan',
+    'tadi',
   ];
 
   static final _sender = RegExp(
     r'^(?:(?:tadi|barusan|si|ada|alhamdulillah|eh|dan|terus|yang|pak|bu|mas|mbak|bang|kak)\s+)*((?:[a-z]+\s+){1,3}?)(?:(?:baru|barusan|udah|sudah|habis|abis|tadi)\s+)*(transfer|tf|trf|nransfer|ngetransfer|transferin|kirim|ngirim|kirimin|ngirimin|kasih|ngasih|kasi|ngasi|beri|memberi|bayar)\b(.*)$',
   );
-  static final _toOther =
-      RegExp(r'\b(?:ke|kepada)\s+(?!(?:aku|saya|gue|gw|rekening|sini)\b)[a-z]');
+  static final _toOther = RegExp(
+    r'\b(?:ke|kepada)\s+(?!(?:aku|saya|gue|gw|rekening|sini)\b)[a-z]',
+  );
   static final _moneyFrom = RegExp(
     r'\b(?:uang|duit|kiriman|transferan|titipan|jatah|angpao|angpau|hadiah|kado|sangu)\b.*\bdari\s+[a-z]',
   );
   static final _comesIn = RegExp(r'\bmasuk(?:\s*$|\s+(?:rp|\d))');
 
   /// "ibu transfer 200 ribu", "uang jajan dari ibu": uangnya datang ke kita.
-  static bool _isIncoming(String lower, {required bool paying, required bool thing}) {
+  static bool _isIncoming(
+    String lower, {
+    required bool paying,
+    required bool thing,
+  }) {
     final m = _sender.firstMatch(lower);
     if (m != null) {
       final who = m[1]!.trim().split(' ');
       final known = people.contains(who.first);
       final rest = m[3]!;
       final next = RegExp(r'[a-z]+').firstMatch(rest)?.group(0) ?? '';
-      final name = known ||
-          who.every((w) => w.length > 2 && !notNames.contains(w) && !isKeyword(w));
+      final name =
+          known ||
+          who.every(
+            (w) => w.length > 2 && !notNames.contains(w) && !isKeyword(w),
+          );
       if (name && !_toOther.hasMatch(rest) && !people.contains(next)) {
         if (m[2] != 'bayar') return true;
         if (known && _match(rest, expenseKeywords) == null) return true;
@@ -549,7 +863,9 @@ class QuickParser {
 
   /// Bentuk lain dan salah dengar: "bensinnya", "parkiran", "bengsin".
   static ({String key, int pos})? _loose(
-      String lower, Map<String, List<String>> dict) {
+    String lower,
+    Map<String, List<String>> dict,
+  ) {
     for (final m in RegExp(r'[a-z]{5,}').allMatches(lower)) {
       final w = m.group(0)!;
       if (people.contains(w) || notNames.contains(w)) continue;
@@ -588,22 +904,29 @@ class QuickParser {
   }
 
   static const _shares = {
-    'berdua': 2, 'bertiga': 3, 'berempat': 4, 'berlima': 5, 'berenam': 6,
+    'berdua': 2,
+    'bertiga': 3,
+    'berempat': 4,
+    'berlima': 5,
+    'berenam': 6,
   };
 
   /// "2 x 15 ribu", "3 kopi masing-masing 20 ribu", "150 ribu dibagi 3".
   static int _scaled(int amount, String before, String after) {
     final all = '$before $after';
-    final div = RegExp(r'\b(?:dibagi|di bagi|bagi|patungan)\s+(\d{1,2}|berdua|bertiga|berempat|berlima|berenam)\b(?!\s*(?:ribu|rb|juta|jt))')
-        .firstMatch(all);
+    final div = RegExp(
+      r'\b(?:dibagi|di bagi|bagi|patungan)\s+(\d{1,2}|berdua|bertiga|berempat|berlima|berenam)\b(?!\s*(?:ribu|rb|juta|jt))',
+    ).firstMatch(all);
     if (div != null) {
       final n = _shares[div[1]] ?? int.tryParse(div[1]!) ?? 1;
       return n >= 2 ? (amount / n).round() : amount;
     }
-    final mul = RegExp(r'(?:^|\s)(\d{1,2})\s*(?:x|kali|@)\s*$').firstMatch(before) ??
+    final mul =
+        RegExp(r'(?:^|\s)(\d{1,2})\s*(?:x|kali|@)\s*$').firstMatch(before) ??
         RegExp(r'^\s*(?:x|kali)\s*(\d{1,2})\b').firstMatch(after) ??
-        (RegExp(r'\b(?:masing[- ]masing|satunya|satuannya|per (?:orang|porsi|bungkus|gelas|buah|biji))\b')
-                .hasMatch(all)
+        (RegExp(
+              r'\b(?:masing[- ]masing|satunya|satuannya|per (?:orang|porsi|bungkus|gelas|buah|biji))\b',
+            ).hasMatch(all)
             ? RegExp(r'(?:^|\s)(\d{1,2})(?=\s+[a-z])').firstMatch(all)
             : null);
     final n = int.tryParse(mul?[1] ?? '') ?? 1;
@@ -616,6 +939,14 @@ class QuickParser {
   );
   static final _tail = RegExp(
     r'(?:\s+(?:dong|ya|deh|nih|sih|aja|pakai|pake|via|dari|lewat|ke|di|sebesar|seharga|senilai|harganya|totalnya))+$',
+    caseSensitive: false,
+  );
+
+  static final _plainVerb = RegExp(
+    r'\b(?:makan|minum|jajan|belanja|beli|bayar)\b',
+  );
+  static final _noteVerb = RegExp(
+    r'^(?:makan|minum|jajan|belanja|beli(?:in|kan)?|membeli|bayar(?:in|kan)?|byr|membayar)\s+(?!(?:siang|malam|pagi|sore|sahur|sama|bareng|bersama|berdua|bertiga|berempat|rame|ramai|di|ke|dari|dengan|untuk|buat|lagi|bulanan|mingguan|harian|online|besar|enak|utang|hutang|cicilan|orang|dan|\d)\b)(?=[a-z]{2,})',
     caseSensitive: false,
   );
 
@@ -646,10 +977,13 @@ class QuickParser {
     // ---- Rekening: nama lengkap, atau kata khasnya ("mandiri" untuk
     // "Bank Mandiri"), yang muncul sebagai kata utuh ----
     String? accountId;
-    final found = findAccount(text, accounts);
+    var newCash = false;
+    final found = AccountWords.pick(text, AccountWords.withCash(accounts));
     if (found != null) {
-      accountId = found.id;
-      text = '${text.substring(0, found.start)} ${text.substring(found.end)}'.trim();
+      newCash = found.id == AccountWords.newCashId;
+      accountId = newCash ? null : found.id;
+      text = '${text.substring(0, found.start)} ${text.substring(found.end)}'
+          .trim();
     }
     final lower = text.toLowerCase();
 
@@ -676,7 +1010,10 @@ class QuickParser {
     }
     if (amount != null) {
       amount = _scaled(
-          amount, lower.substring(0, used!.start), lower.substring(used.end));
+        amount,
+        lower.substring(0, used!.start),
+        lower.substring(used.end),
+      );
     }
     if (amount != null && (amount <= 0 || amount > 1000000000000)) {
       amount = null;
@@ -695,7 +1032,14 @@ class QuickParser {
     var inc = _match(lower, incomeKeywords);
     var exp = _match(lower, expenseKeywords);
     // Koreksi user sebelumnya lebih dipercaya daripada tebakan.
-    final own = LearnedWords.find(lower, known: inc != null || exp != null);
+    // "makan" di "makan gacoan" terlalu umum untuk mengalahkan koreksi.
+    final specific = lower.replaceAll(_plainVerb, ' ');
+    final own = LearnedWords.find(
+      lower,
+      known:
+          (inc != null && _match(specific, incomeKeywords) != null) ||
+          (exp != null && _match(specific, expenseKeywords) != null),
+    );
     if (own != null) {
       final hit = (key: own.category, pos: exp?.pos ?? inc?.pos ?? 0);
       if (own.type == TxType.expense) {
@@ -752,8 +1096,19 @@ class QuickParser {
         .replaceFirst(_lead, '')
         .replaceFirst(_tail, '')
         .trim();
-    if (note.isNotEmpty) note = note[0].toUpperCase() + note.substring(1);
-    if (note.length > 60) note = note.substring(0, 60);
+    String tidy(String s) {
+      final x = s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+      return x.length > 60 ? x.substring(0, 60) : x;
+    }
+
+    final said = tidy(note);
+    // Kategorinya sudah "Makan", jadi keterangannya cukup "Molen".
+    if (type == TxType.expense) {
+      for (var i = 0; i < 2; i++) {
+        note = note.replaceFirst(_noteVerb, '');
+      }
+    }
+    note = tidy(note);
 
     return QuickParse(
       amount: amount,
@@ -765,6 +1120,8 @@ class QuickParser {
       accountId: accountId,
       typeDetected: typeDetected,
       date: day?.date,
+      newCash: newCash,
+      said: said,
     );
   }
 
@@ -772,60 +1129,10 @@ class QuickParser {
   /// "kopi 20 ribu terus dapat bonus 500 ribu" -> 2 transaksi.
   /// Potongan tanpa nominal digabung ke tetangganya, jadi
   /// "makan sama teman 50 ribu" tetap 1 transaksi.
-  // Kata umum di nama rekening yang tidak khas (tidak dipakai sendirian).
-  static const _genericAccWords = {
-    'bank', 'rekening', 'rek', 'tabungan', 'utama', 'pribadi', 'gaji', 'akun',
-    'kartu', 'debit', 'kredit', 'saving', 'savings', 'payroll', 'my', 'ku',
-    'saya', 'dan', 'digital', 'syariah', 'mobile', 'm', 'wallet', 'e',
-    'pay', 'card', 'account', 'tahapan', 'harian', 'biasa', 'baru', 'lama',
-  };
-  static const _cashWords = {'tunai', 'cash', 'dompet', 'kontan'};
-
-  /// Sebutan rekening -> id. Kata yang dimiliki >1 rekening dilewati.
-  static List<(String, String)> accountAliases(List<(String, String)> accounts) {
-    final out = <(String, String)>[];
-    final wordOwners = <String, Set<String>>{};
-    for (final (id, name) in accounts) {
-      final n = name.trim().toLowerCase();
-      if (n.isEmpty) continue;
-      out.add((id, n));
-      final joined = n.replaceAll(RegExp(r'[\s_-]+'), '');
-      if (joined != n && joined.length >= 3) out.add((id, joined)); // "go pay"
-      final words = n.split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3 &&
-          !_genericAccWords.contains(w));
-      for (final w in words) {
-        (wordOwners[w] ??= {}).add(id);
-      }
-      if (n.split(RegExp(r'[^a-z0-9]+')).any(_cashWords.contains)) {
-        for (final w in _cashWords) {
-          (wordOwners[w] ??= {}).add(id);
-        }
-      }
-    }
-    for (final e in wordOwners.entries) {
-      if (e.value.length == 1) out.add((e.value.first, e.key));
-    }
-    // sebutan terpanjang dicoba dulu
-    out.sort((a, b) => b.$2.length.compareTo(a.$2.length));
-    return out;
-  }
-
-  /// Cari rekening yang disebut di [text] (beserta "pakai/via/dari ...").
-  static ({String id, int start, int end})? findAccount(
-      String text, List<(String, String)> accounts) {
-    final lower = text.toLowerCase();
-    // ucapan sering dipisah: "go pay", "shopee pay", "b c a"
-    for (final (id, alias) in accountAliases(accounts)) {
-      final pattern = alias.length <= 10 && !alias.contains(' ')
-          ? alias.split('').map(RegExp.escape).join(r'\s?')
-          : RegExp.escape(alias).replaceAll(' ', r'\s*');
-      final m = RegExp(
-        '(?:\\b(?:pakai|pake|via|dari|lewat|ke|di|rekening|rek|bank)\\s+)*(?<![a-z0-9])$pattern(?![a-z0-9])',
-      ).firstMatch(lower);
-      if (m != null) return (id: id, start: m.start, end: m.end);
-    }
-    return null;
-  }
+  static AccountHit? findAccount(
+    String text,
+    List<(String, String)> accounts,
+  ) => AccountWords.pick(text, accounts);
 
   /// Tanggal ikut ke transaksi sesudahnya: "kemarin makan 20rb, kopi 15rb".
   static List<QuickParse> parseMany(
@@ -838,7 +1145,12 @@ class QuickParser {
     return [
       for (final p in pieces(input, accounts: accounts))
         () {
-          final r = parse(p, defaultType: defaultType, accounts: accounts, now: now);
+          final r = parse(
+            p,
+            defaultType: defaultType,
+            accounts: accounts,
+            now: now,
+          );
           day = r.date ?? day;
           return r.withDate(day);
         }(),
@@ -850,45 +1162,25 @@ class QuickParser {
     String input, {
     List<(String, String)> accounts = const [],
   }) => [
-        for (final p in SpokenText.split(SpokenText.normalize(input.trim()),
-            (t) => parse(t, accounts: accounts).amount != null))
-          ..._splitByAmounts(p, accounts),
-      ];
-
-  /// Semua rekening yang disebut, urut kemunculan. [out]: "dari/pakai X",
-  /// [into]: "ke X".
-  static List<({String id, int start, int end, bool out, bool into})> findAccounts(
-      String text, List<(String, String)> accounts) {
-    final res = <({String id, int start, int end, bool out, bool into})>[];
-    var masked = text;
-    for (var i = 0; i < 6; i++) {
-      final f = findAccount(masked, accounts);
-      if (f == null) break;
-      final hit = masked.substring(f.start, f.end).toLowerCase();
-      if (!res.any((r) => r.id == f.id)) {
-        res.add((
-          id: f.id,
-          start: f.start,
-          end: f.end,
-          out: RegExp(r'^(?:dari|pakai|pake|via|lewat)\b').hasMatch(hit),
-          into: RegExp(r'^ke\b').hasMatch(hit),
-        ));
-      }
-      masked = masked.replaceRange(f.start, f.end, '|' * (f.end - f.start));
-    }
-    return res..sort((a, b) => a.start.compareTo(b.start));
-  }
+    for (final p in SpokenText.split(
+      SpokenText.normalize(input.trim()),
+      (t) => parse(t, accounts: accounts).amount != null,
+    ))
+      ..._splitByAmounts(p, accounts),
+  ];
 
   /// Kata kerja memindah uang antar rekening sendiri.
   static final moveVerb = RegExp(
-    r'\b(?:transfer|tf|trf|nransfer|pindah(?:in|kan)?|mindah(?:in|kan)|geser|kirim|top ?up|isi|setor|nyetor|tarik|narik|masukin|simpan)\b',
+    r'\b(?:transfer|tf|trf|nransfer|pindah(?:in|kan)?|mindah(?:in|kan)|memindahkan|mutasi|oper|alih(?:in|kan)|geser|kirim|top ?up|isi|setor|nyetor|tarik|narik|masukin|simpan)\b',
     caseSensitive: false,
   );
 
   /// Suara tidak punya koma: "sarapan 10rb bca makan siang 20rb mandiri".
   /// Potong setelah tiap nominal (beserta rekening yang menyusul langsung).
   static List<String> _splitByAmounts(
-      String text, List<(String, String)> accounts) {
+    String text,
+    List<(String, String)> accounts,
+  ) {
     final lower = text.toLowerCase();
     final amts = [
       for (final m in _amountRe.allMatches(lower))
@@ -904,12 +1196,13 @@ class QuickParser {
       var cut = amts[i].end;
       // rekening tepat sesudah nominal ikut transaksi ini, kecuali
       // transaksi ini sudah menyebut rekening sendiri.
-      final hasAcc = findAccount(text.substring(segStart, cut), accounts) != null;
+      final hasAcc =
+          findAccount(text.substring(segStart, cut), accounts) != null;
       // Pindah saldo menyebut dua rekening: "transfer 100rb BCA ke GoPay".
       final move = moveVerb.hasMatch(text.substring(segStart, cut));
       for (var k = hasAcc ? 1 : 0; k < (move ? 2 : 1); k++) {
         final rest = text.substring(cut, amts[i + 1].start);
-        final acc = findAccounts(rest, accounts).firstOrNull;
+        final acc = AccountWords.find(rest, accounts).firstOrNull;
         if (acc != null && rest.substring(0, acc.start).trim().isEmpty) {
           cut += acc.end;
         }
@@ -1066,8 +1359,10 @@ class SpokenText {
     '\\bbukan\\s+$_amt\\s*,?\\s*(?:tapi|melainkan)\\s+(?=(?:rp\\.?\\s*)?\\d)',
     caseSensitive: false,
   );
-  static final _strongFix =
-      RegExp(r'\b(?:eh+|salah|ralat|koreksi|maksud\w*)\b', caseSensitive: false);
+  static final _strongFix = RegExp(
+    r'\b(?:eh+|salah|ralat|koreksi|maksud\w*)\b',
+    caseSensitive: false,
+  );
   static final _fixWord = RegExp(
     r'\b(?!(?:ribu|rb|juta|jt)\b)[a-z]{3,}\s*,?\s+(?:(?:eh+|ralat)\s*,?\s+(?:bukan|salah|maksudnya|maksud saya)|ralat|maksudnya)\s*,?\s+(?=[a-z]{2,})',
     caseSensitive: false,
@@ -1078,7 +1373,9 @@ class SpokenText {
   static String _corrected(String t) => t
       .replaceAll(_notButAmount, '')
       .replaceAllMapped(
-          _fixAmount, (m) => _strongFix.hasMatch(m[1]!) ? '' : m[0]!)
+        _fixAmount,
+        (m) => _strongFix.hasMatch(m[1]!) ? '' : m[0]!,
+      )
       .replaceAll(_fixWord, '');
 
   static String normalize(String raw) {
@@ -1086,7 +1383,9 @@ class SpokenText {
     var input = raw;
     for (final (re, to) in _slang) {
       input = input.replaceAllMapped(
-          re, (m) => to.contains(r'$2') ? ' ${m[2]}' : to);
+        re,
+        (m) => to.contains(r'$2') ? ' ${m[2]}' : to,
+      );
     }
     final toks = RegExp(r'\S+').allMatches(input).toList();
     final out = StringBuffer();
@@ -1097,7 +1396,9 @@ class SpokenText {
       var j = i;
       while (j < toks.length && _isNumTok(toks, j)) {
         // "dua | dua puluh ribu", "tanggal lima | dua puluh ribu"
-        if (j > i && _startsNew(toks[j - 1].group(0)!, toks[j].group(0)!)) break;
+        if (j > i && _startsNew(toks[j - 1].group(0)!, toks[j].group(0)!)) {
+          break;
+        }
         j++;
       }
       if (j > i) {
@@ -1109,7 +1410,8 @@ class SpokenText {
         );
         final bigCount = run.where(_big.containsKey).length;
         // "1 juta 200" = 1.200.000
-        final tail = run.length == 3 &&
+        final tail =
+            run.length == 3 &&
             run[1] == 'juta' &&
             RegExp(r'^[1-9]\d\d$').hasMatch(run[2]);
         final v = (hasWord || bigCount >= 2 || tail) ? _value(run) : null;
@@ -1124,11 +1426,13 @@ class SpokenText {
       }
     }
     out.write(input.substring(last));
-    return _corrected(out
-        .toString()
-        .replaceAll(RegExp(r'\s*\brupiah\b', caseSensitive: false), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim());
+    return _corrected(
+      out
+          .toString()
+          .replaceAll(RegExp(r'\s*\brupiah\b', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim(),
+    );
   }
 
   /// Dua angka satuan berurutan berarti dua bilangan berbeda.

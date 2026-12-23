@@ -29,6 +29,34 @@ List<Widget> _heard(String text) => text.isEmpty
         Text('Kamu bilang: "$text"', style: T.body(13.5, color: C.muted)),
       ];
 
+/// Saldo sebelum dan sesudah dipindah.
+Widget _after(String name, int now, int change) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(
+          child: Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: T.body(14.5, weight: FontWeight.w600)),
+        ),
+        const SizedBox(width: 12),
+        // Mengecil bila angkanya panjang atau huruf HP diperbesar.
+        Flexible(
+          flex: 3,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(children: [
+              Text('${rp(now)} jadi ', style: T.body(13.5, color: C.muted)),
+              Text(rp(now + change),
+                  style: T.body(14.5,
+                      weight: FontWeight.w600,
+                      color: change < 0 ? C.coral : C.mint)),
+            ]),
+          ),
+        ),
+      ]),
+    );
+
 /// Pindah saldo antar rekening sendiri, termasuk tarik tunai.
 /// [needsCash]: belum ada rekening tunai, tawarkan untuk membuatnya.
 Future<bool> showTransferSheet(
@@ -53,9 +81,13 @@ Future<bool> showTransferSheet(
       final a = st.accountById(from), b = st.accountById(to);
       final same = from != null && from == to;
       final ready = v > 0 && a != null && (b != null || to == newCash) && !same;
+      final target = b?.name ?? (to == newCash ? 'Tunai' : '');
       final short = a != null && v > (st.balances[a.id] ?? 0);
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Pindah saldo', style: T.display(21)),
+        Text(
+          ready ? 'Pindahkan ${rp(v)} dari ${a.name} ke $target?' : 'Pindah saldo',
+          style: T.display(21),
+        ),
         ..._heard(heard),
         const SizedBox(height: 16),
         _amountField(value, () => set(() {})),
@@ -72,17 +104,30 @@ Future<bool> showTransferSheet(
           noneLabel: needsCash ? 'Tunai (dibuatkan baru)' : null,
           onChanged: (id) => set(() => to = id ?? (needsCash ? newCash : null)),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
+        if (ready) ...[
+          _after(a.name, st.balances[a.id] ?? 0, -v),
+          _after(target, b == null ? 0 : st.balances[b.id] ?? 0, v),
+          const SizedBox(height: 8),
+        ],
         Text(
           same
               ? 'Pilih dua rekening yang berbeda.'
               : short
-                  ? 'Saldo ${a.name} tercatat ${rp(st.balances[a.id] ?? 0)}, jadi akan minus.'
+                  ? 'Saldo ${a.name} akan minus.'
                   : 'Hanya memindah saldo, tidak dihitung sebagai pengeluaran.',
           style: T.body(13.5, color: same || short ? C.peach : C.muted),
         ),
         const SizedBox(height: 18),
-        PrimaryButton('Pindahkan', ready ? () => Navigator.pop(c, true) : null),
+        PrimaryButton('Ya, pindahkan', ready ? () => Navigator.pop(c, true) : null),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Batal'),
+          ),
+        ),
       ]);
     }),
   );
@@ -193,10 +238,11 @@ Future<void> showVoiceExamples(BuildContext context) => showAppSheet<void>(
           ('Belanja dan pemasukan', [
             'Kemarin makan siang 25 ribu pakai GoPay',
             'Kopi 20 ribu terus parkir 5 ribu',
+            'Makan bakso 15 ribu cash',
             'Ibu transfer 200 ribu ke BCA',
           ]),
           ('Pindah saldo', [
-            'Transfer dari BCA ke GoPay 100 ribu',
+            'Pindah dana dari BCA ke Krom 500 ribu',
             'Tarik tunai 200 ribu dari BCA',
           ]),
           ('Tabungan dan cicilan', [

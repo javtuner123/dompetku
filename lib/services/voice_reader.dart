@@ -1,4 +1,5 @@
 import '../data/models.dart';
+import 'account_words.dart';
 import 'date_words.dart';
 import 'debt_parser.dart';
 import 'quick_parser.dart';
@@ -86,6 +87,17 @@ class VoiceReader {
       r'\b(?:bayar(?:in|kan)?|byr|membayar|lunas(?:in|i)?|nyicil|mencicil|cicil|angsur|setor|nyetor|perpanjang)\b');
   static final _billWord = RegExp(
       r'\b(?:cicilan|nyicil|cicil|mencicil|angsuran|kredit|sewa|langganan|kpr|asuransi|premi|tagihan|iuran|kontrakan|kos|kosan|kost)\b');
+  static final _installment =
+      RegExp(r'\b(?:cicil(?:an)?|nyicil|mencicil|angsuran|angsur)\b');
+
+  /// Memindah uang sendiri, bukan mengirim ke orang.
+  static final _shift = RegExp(
+      r'\b(?:pindah(?:in|kan)?|mindah(?:in|kan)|memindahkan|mutasi|oper|alih(?:in|kan)|geser)\b');
+  static final _ownMoney = RegExp(r'\b(?:dana|saldo|uang|duit|tabungan)\b');
+  static final _fromTo = RegExp(r'\b(?:dari|dr)\b.*\bke\b|\bke\b.*\b(?:dari|dr)\b');
+
+  static String? _real(String? id) => id == AccountWords.newCashId ? null : id;
+
   static final _cashOut = RegExp(
       r'\b(?:tarik|narik|ambil|ngambil)\s+(?:uang\s+|duit\s+)?(?:tunai|cash|kontan)\b|\b(?:tarik|narik|ambil|ngambil)\b.*\b(?:di|dari|lewat)\s+atm\b');
   static final _takeCash =
@@ -104,7 +116,7 @@ class VoiceReader {
             ? piece
             : piece.replaceRange(day.start, day.end, ' '))
         .toLowerCase();
-    final accs = QuickParser.findAccounts(text, ctx.accounts);
+    final accs = AccountWords.find(text, AccountWords.withCash(ctx.accounts));
     // Kalimat tanpa nama rekening, untuk mencocokkan nama lain.
     var bare = text;
     for (final a in accs.reversed) {
@@ -121,6 +133,10 @@ class VoiceReader {
     }
     final d = DebtParser.parseWithAccounts(piece, ctx.accounts);
     if (d != null) return VoiceItem(VoiceKind.debt, txn, debt: d);
+    // "bayar cicilan 500 ribu" tanpa nama: tanyakan cicilan yang mana.
+    if (ctx.obligations.isNotEmpty && _installment.hasMatch(bare)) {
+      return VoiceItem(VoiceKind.obligation, txn, fromId: _real(accs.firstOrNull?.id));
+    }
     return plain;
   }
 
@@ -130,19 +146,25 @@ class VoiceReader {
     String text,
     String bare,
     QuickParse txn,
-    List<({String id, int start, int end, bool out, bool into})> accs,
+    List<AccountHit> accs,
     VoiceContext ctx,
   ) {
-    if (txn.amount == null || ctx.accounts.isEmpty) return null;
+    if (ctx.accounts.isEmpty) return null;
+    final shift = _shift.hasMatch(bare);
+    // "pindah dana dari BCA ke Krom" jelas maksudnya walau tanpa nominal.
+    if (txn.amount == null && !shift) return null;
     VoiceItem move(String? from, String? to, {bool needsCash = false}) => VoiceItem(
           VoiceKind.transfer,
           txn,
-          fromId: from == to ? null : from,
-          toId: to,
-          needsCash: needsCash,
+          fromId: from == to ? null : _real(from),
+          toId: _real(to),
+          needsCash: needsCash || to == AccountWords.newCashId,
         );
-    final cash = _cashAccount(ctx.accounts);
-    final others = accs.where((a) => a.id != cash).toList();
+    final cash =
+        ctx.accounts.where((a) => AccountWords.isCash(a.$2)).firstOrNull?.$1;
+    final others = accs
+        .where((a) => a.id != cash && a.id != AccountWords.newCashId)
+        .toList();
     final main = ctx.defaultAccountId;
     final alone = _leftover(bare).isEmpty;
 
@@ -157,7 +179,10 @@ class VoiceReader {
         .hasMatch(text);
 
     // Dua rekening sendiri disebut sekaligus.
-    if (accs.length >= 2 && QuickParser.moveVerb.hasMatch(bare)) {
+    if (accs.length >= 2 &&
+        (QuickParser.moveVerb.hasMatch(bare) ||
+            // "BCA ke Krom 200 ribu"
+            (alone && !incoming && accs.any((a) => a.into)))) {
       final into = accs.where((a) => a.into).firstOrNull;
       final out = accs.where((a) => a.out).firstOrNull;
       final a = accs[0], b = accs[1];
@@ -169,6 +194,17 @@ class VoiceReader {
       }
       return _topUp.hasMatch(bare) ? move(b.id, a.id) : move(a.id, b.id);
     }
+    // Memindah uang, tetapi rekeningnya tidak dikenali: biarkan user memilih.
+    if (shift && ctx.accounts.length > 1 && !incoming) {
+      final a = accs.firstOrNull;
+      if (a != null && (a.out || a.into || alone)) {
+        return a.out ? move(a.id, null) : move(main == a.id ? null : main, a.id);
+      }
+      if (a == null && _ownMoney.hasMatch(bare) && (alone || _fromTo.hasMatch(bare))) {
+        return move(null, null);
+      }
+    }
+    if (txn.amount == null) return null;
     if (accs.length != 1 || !alone || incoming || ctx.accounts.length < 2) return null;
 
     // Satu rekening disebut, tanpa nama orang atau barang.
@@ -182,15 +218,6 @@ class VoiceReader {
     return null;
   }
 
-  static String? _cashAccount(List<(String, String)> accounts) {
-    for (final (id, name) in accounts) {
-      if (RegExp(r'\b(?:tunai|cash|dompet|kontan)\b').hasMatch(name.toLowerCase())) {
-        return id;
-      }
-    }
-    return null;
-  }
-
   static const _filler = {
     'saldo', 'uang', 'duit', 'dana', 'rp', 'sebesar', 'senilai', 'sejumlah',
     'dari', 'ke', 'di', 'pakai', 'pake', 'via', 'lewat', 'tadi', 'aku', 'saya',
@@ -198,7 +225,8 @@ class VoiceReader {
     'tunai', 'cash', 'kontan', 'rekening', 'rek', 'bank', 'ya', 'dong', 'deh',
     'nih', 'tolong', 'catat', 'catet', 'dan', 'terus', 'habis', 'abis', 'eh',
     'transfer', 'tf', 'trf', 'nransfer', 'pindah', 'pindahin', 'pindahkan',
-    'mindahin', 'mindahkan', 'geser', 'kirim', 'top', 'up', 'topup', 'isi',
+    'mindahin', 'mindahkan', 'memindahkan', 'mutasi', 'oper', 'alihin', 'alihkan',
+    'masukin', 'masukkan', 'geser', 'kirim', 'top', 'up', 'topup', 'isi',
     'ulang', 'setor', 'nyetor', 'tarik', 'narik', 'ambil', 'ngambil', 'simpan',
     'nabung', 'menabung', 'tabung', 'tabungan', 'bayar', 'bayarin', 'cicilan',
     'nyicil', 'cicil', 'angsuran', 'tagihan', 'bulan', 'ini', 'yang', 'yg',
@@ -219,7 +247,7 @@ class VoiceReader {
   static VoiceItem? _saving(
     String bare,
     QuickParse txn,
-    List<({String id, int start, int end, bool out, bool into})> accs,
+    List<AccountHit> accs,
     VoiceContext ctx,
   ) {
     final strong = _save.hasMatch(bare);
@@ -229,7 +257,7 @@ class VoiceReader {
     final from = accs.where((a) => !a.into).firstOrNull?.id ??
         (accs.length == 1 && !strong ? accs.first.id : null);
     VoiceItem item(VoiceKind k, String? id) =>
-        VoiceItem(k, txn, targetId: id, fromId: from);
+        VoiceItem(k, txn, targetId: id, fromId: _real(from));
 
     final together = _together.hasMatch(bare);
     final g = _named(bare, ctx.goals), s = _named(bare, ctx.shared);
@@ -256,7 +284,7 @@ class VoiceReader {
   static VoiceItem? _obligation(
     String bare,
     QuickParse txn,
-    List<({String id, int start, int end, bool out, bool into})> accs,
+    List<AccountHit> accs,
     VoiceContext ctx,
   ) {
     if (ctx.obligations.isEmpty) return null;
@@ -268,7 +296,7 @@ class VoiceReader {
     // tidak boleh ada kata lain di luar nama tagihannya.
     if (!bill && _leftover(bare).any((w) => !n.words.contains(w))) return null;
     return VoiceItem(VoiceKind.obligation, txn,
-        targetId: n.id, fromId: accs.firstOrNull?.id);
+        targetId: n.id, fromId: _real(accs.firstOrNull?.id));
   }
 
   static const _generic = {
@@ -315,5 +343,6 @@ class VoiceReader {
   static bool _same(String a, String b) =>
       a == b ||
       '${a}nya' == b ||
+      (a.length >= 4 && b.length >= 4 && AccountWords.sound(a) == AccountWords.sound(b)) ||
       (a.length >= 5 && b.length >= 5 && a[0] == b[0] && QuickParser.oneTypo(a, b));
 }

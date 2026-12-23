@@ -8,8 +8,10 @@ import 'package:provider/provider.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../services/account_words.dart';
 import '../state/app_state.dart';
 import 'components.dart';
+import 'voice_sheets.dart' show showTransferSheet;
 
 /// Kartu "Rekening" di Beranda: saldo per rekening.
 class AccountsCard extends StatelessWidget {
@@ -51,42 +53,57 @@ class AccountsCard extends StatelessWidget {
     ];
     return Bento(
       padding: EdgeInsets.zero,
-      child: Column(children: [
-        for (final (i, a) in list.take(4).indexed) ...[
-          if (i > 0) Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
-          InkWell(
-            onTap: () => showAccountEditor(context, account: a),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(children: [
-                Icon(AppIcons.of(a.icon), size: 22, color: C.muted),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(a.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: T.body(15)),
+      child: Column(
+        children: [
+          for (final (i, a) in list.take(4).indexed) ...[
+            if (i > 0)
+              Divider(height: 1, indent: 52, endIndent: 16, color: C.stroke),
+            InkWell(
+              onTap: () => showAccountEditor(context, account: a),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  rp(st.balances[a.id] ?? 0),
-                  style: T.body(15,
-                      weight: FontWeight.w600,
-                      color: (st.balances[a.id] ?? 0) < 0 ? C.coral : C.text),
+                child: Row(
+                  children: [
+                    Icon(AppIcons.of(a.icon), size: 22, color: C.muted),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: T.body(15),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      rp(st.balances[a.id] ?? 0),
+                      style: T.body(
+                        15,
+                        weight: FontWeight.w600,
+                        color: (st.balances[a.id] ?? 0) < 0 ? C.coral : C.text,
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
+              ),
             ),
-          ),
+          ],
+          if (list.length > 4)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${list.length - 4} rekening lain',
+                  style: T.label(13),
+                ),
+              ),
+            ),
         ],
-        if (list.length > 4)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text('${list.length - 4} rekening lain', style: T.label(13)),
-            ),
-          ),
-      ]),
+      ),
     );
   }
 }
@@ -109,17 +126,22 @@ class AccountField extends StatelessWidget {
   static const _none = '';
 
   Future<void> _pick(BuildContext context, AppState st) async {
-    Widget row(BuildContext c, String id, IconData icon, String name, [int? balance]) =>
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(icon, color: C.muted),
-          title: Text(name, style: T.body(15.5, weight: FontWeight.w600)),
-          subtitle: balance == null ? null : Text(rp(balance), style: T.label(13)),
-          trailing: (selected ?? _none) == id
-              ? Icon(Icons.check_rounded, color: C.accent)
-              : null,
-          onTap: () => Navigator.pop(c, id),
-        );
+    Widget row(
+      BuildContext c,
+      String id,
+      IconData icon,
+      String name, [
+      int? balance,
+    ]) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: C.muted),
+      title: Text(name, style: T.body(15.5, weight: FontWeight.w600)),
+      subtitle: balance == null ? null : Text(rp(balance), style: T.label(13)),
+      trailing: (selected ?? _none) == id
+          ? Icon(Icons.check_rounded, color: C.accent)
+          : null,
+      onTap: () => Navigator.pop(c, id),
+    );
     final id = await showAppSheet<String>(
       context,
       (c) => Column(
@@ -156,24 +178,32 @@ class AccountField extends StatelessWidget {
           onTap: () => _pick(context, st),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label, style: T.label(12.5)),
-                  const SizedBox(height: 2),
-                  Text(
-                    a?.name ?? noneLabel ?? 'Pilih rekening',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.body(15.5, weight: FontWeight.w600),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: T.label(12.5)),
+                      const SizedBox(height: 2),
+                      Text(
+                        a?.name ?? noneLabel ?? 'Pilih rekening',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: T.body(15.5, weight: FontWeight.w600),
+                      ),
+                    ],
                   ),
-                ]),
-              ),
-              if (a != null)
-                Text(rp(st.balances[a.id] ?? 0), style: T.body(14, color: C.muted)),
-              const SizedBox(width: 4),
-              Icon(Icons.expand_more_rounded, color: C.muted),
-            ]),
+                ),
+                if (a != null)
+                  Text(
+                    rp(st.balances[a.id] ?? 0),
+                    style: T.body(14, color: C.muted),
+                  ),
+                const SizedBox(width: 4),
+                Icon(Icons.expand_more_rounded, color: C.muted),
+              ],
+            ),
           ),
         ),
       ),
@@ -185,10 +215,14 @@ class AccountField extends StatelessWidget {
 class AccountPicker extends StatelessWidget {
   final String? selected;
   final ValueChanged<String?> onChanged;
+
+  /// Tawarkan "Tunai (baru)": user menyebut cash, rekeningnya belum ada.
+  final bool newCash;
   const AccountPicker({
     super.key,
     required this.selected,
     required this.onChanged,
+    this.newCash = false,
   });
 
   @override
@@ -207,10 +241,7 @@ class AccountPicker extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: icon == null
-              ? Text(
-                  label,
-                  style: T.label(13, color: sel ? C.on : C.text),
-                )
+              ? Text(label, style: T.label(13, color: sel ? C.on : C.text))
               : IconLabel(
                   icon,
                   label,
@@ -220,18 +251,20 @@ class AccountPicker extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    final ids = <String?>[
+      if (newCash) AccountWords.newCashId,
+      for (final a in st.accounts) a.id,
+      null,
+    ];
+    return ChipStrip(
       height: 38,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (final a in st.accounts) ...[
-            chip(a.name, a.id, AppIcons.of(a.icon)),
-            const SizedBox(width: 8),
-          ],
-          chip('Tanpa rekening', null),
-        ],
-      ),
+      selected: ids.indexOf(selected),
+      children: [
+        if (newCash)
+          chip('Tunai (baru)', AccountWords.newCashId, AppIcons.of('cash')),
+        for (final a in st.accounts) chip(a.name, a.id, AppIcons.of(a.icon)),
+        chip('Tanpa rekening', null),
+      ],
     );
   }
 }
@@ -451,10 +484,7 @@ class _AccountSheetState extends State<_AccountSheet> {
         color: sel ? C.accent : C.surface2,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        label,
-        style: T.label(12.5, color: sel ? C.on : C.text),
-      ),
+      child: Text(label, style: T.label(12.5, color: sel ? C.on : C.text)),
     ),
   );
 
@@ -879,20 +909,9 @@ class _AccountSheetState extends State<_AccountSheet> {
         () => error = 'Tambah rekening lain dulu untuk memindah saldo',
       );
     }
-    final m = ScaffoldMessenger.of(context);
-    final res = await showDialog<(Account, int)>(
-      context: context,
-      builder: (_) => _TransferDialog(from: from, options: others),
-    );
-    if (res == null) return;
-    await st.transfer(from, res.$1, res.$2);
-    if (!mounted) return;
-    Navigator.pop(context);
-    m.showSnackBar(
-      SnackBar(
-        content: Text('${rp(res.$2)} dipindah: ${from.name} ke ${res.$1.name}'),
-      ),
-    );
+    // Layar konfirmasi yang sama dengan pindah saldo lewat suara.
+    final nav = Navigator.of(context);
+    if (await showTransferSheet(context, fromId: from.id) && mounted) nav.pop();
   }
 
   Future<void> _delete() async {
@@ -945,157 +964,160 @@ class _AccountSheetState extends State<_AccountSheet> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: C.faint,
-                      borderRadius: BorderRadius.circular(9),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: C.faint,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  a == null ? 'Rekening / kantong baru' : a.name,
-                  style: T.display(22),
-                ),
-                if (a != null) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 16),
                   Text(
-                    'Saldo tercatat ${rp(bal)}',
-                    style: T.body(14, color: C.muted),
+                    a == null ? 'Rekening / kantong baru' : a.name,
+                    style: T.display(22),
                   ),
-                ],
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 46,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: AppIcons.accountKeys.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final e = AppIcons.accountKeys[i];
-                      final sel = e == icon;
-                      return GestureDetector(
-                        onTap: () => setState(() => icon = e),
-                        child: Container(
-                          width: 46,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: sel ? C.accent : C.surface2,
-                            borderRadius: BorderRadius.circular(16),
+                  if (a != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Saldo tercatat ${rp(bal)}',
+                      style: T.body(14, color: C.muted),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 46,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: AppIcons.accountKeys.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final e = AppIcons.accountKeys[i];
+                        final sel = e == icon;
+                        return GestureDetector(
+                          onTap: () => setState(() => icon = e),
+                          child: Container(
+                            width: 46,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: sel ? C.accent : C.surface2,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Icon(
+                              AppIcons.of(e),
+                              size: 22,
+                              color: sel ? C.on : C.text,
+                            ),
                           ),
-                          child: Icon(
-                            AppIcons.of(e),
-                            size: 22,
-                            color: sel ? C.on : C.text,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: name,
-                  maxLength: Account.maxName,
-                  textCapitalization: TextCapitalization.words,
-                  style: T.body(16),
-                  onChanged: (_) => setState(() => error = null),
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: 'Nama, mis. BCA, GoPay, Tunai',
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
+                        );
+                      },
                     ),
                   ),
-                ),
-                if (isNew) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
-                    controller: balance,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      signed: true,
-                    ),
-                    inputFormatters: [RupiahFormatter()],
+                    controller: name,
+                    maxLength: Account.maxName,
+                    textCapitalization: TextCapitalization.words,
                     style: T.body(16),
                     onChanged: (_) => setState(() => error = null),
                     decoration: const InputDecoration(
-                      prefixText: 'Rp ',
-                      hintText: 'Saldo saat ini (lihat di aplikasi bank)',
+                      counterText: '',
+                      hintText: 'Nama, mis. BCA, GoPay, Tunai',
                       contentPadding: EdgeInsets.symmetric(
                         horizontal: 18,
                         vertical: 14,
                       ),
                     ),
                   ),
-                ],
-                _autoSection(),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(error!, style: T.body(13, color: C.coral)),
-                ],
-                if (a != null) ...[
-                  const SizedBox(height: 14),
-                  _action(
-                    Icons.tune_rounded,
-                    'Cocokkan dengan saldo asli',
-                    'Ketik saldo di aplikasi bank; selisihnya disesuaikan',
-                    _reconcile,
-                  ),
-                  _action(
-                    Icons.swap_horiz_rounded,
-                    'Pindah saldo',
-                    'Top up e-wallet, tarik tunai, transfer antar rekening',
-                    _transfer,
-                  ),
-                  if (!isDefault)
-                    _action(
-                      Icons.star_rounded,
-                      'Jadikan rekening utama',
-                      'Dipilih otomatis saat mencatat transaksi',
-                      () async {
-                        await st.setDefaultAccount(a.id);
-                        if (context.mounted) Navigator.pop(context);
-                      },
-                    ),
-                  _action(
-                    Icons.delete_outline_rounded,
-                    'Hapus rekening',
-                    null,
-                    _delete,
-                    danger: true,
-                  ),
-                ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: C.accent,
-                      foregroundColor: C.on,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
+                  if (isNew) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: balance,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
+                      ),
+                      inputFormatters: [RupiahFormatter()],
+                      style: T.body(16),
+                      onChanged: (_) => setState(() => error = null),
+                      decoration: const InputDecoration(
+                        prefixText: 'Rp ',
+                        hintText: 'Saldo saat ini (lihat di aplikasi bank)',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 14,
+                        ),
                       ),
                     ),
-                    onPressed: busy ? null : (isNew ? _saveNew : _saveEdit),
-                    child: Text(
-                      isNew ? 'Tambah rekening' : 'Simpan',
-                      style: T.display(17, color: C.on),
+                  ],
+                  _autoSection(),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(error!, style: T.body(13, color: C.coral)),
+                  ],
+                  if (a != null) ...[
+                    const SizedBox(height: 14),
+                    _action(
+                      Icons.tune_rounded,
+                      'Cocokkan dengan saldo asli',
+                      'Ketik saldo di aplikasi bank; selisihnya disesuaikan',
+                      _reconcile,
+                    ),
+                    _action(
+                      Icons.swap_horiz_rounded,
+                      'Pindah saldo',
+                      'Top up e-wallet, tarik tunai, transfer antar rekening',
+                      _transfer,
+                    ),
+                    if (!isDefault)
+                      _action(
+                        Icons.star_rounded,
+                        'Jadikan rekening utama',
+                        'Dipilih otomatis saat mencatat transaksi',
+                        () async {
+                          await st.setDefaultAccount(a.id);
+                          if (context.mounted) Navigator.pop(context);
+                        },
+                      ),
+                    _action(
+                      Icons.delete_outline_rounded,
+                      'Hapus rekening',
+                      null,
+                      _delete,
+                      danger: true,
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: C.accent,
+                        foregroundColor: C.on,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
+                      onPressed: busy ? null : (isNew ? _saveNew : _saveEdit),
+                      child: Text(
+                        isNew ? 'Tambah rekening' : 'Simpan',
+                        style: T.display(17, color: C.on),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1140,101 +1162,6 @@ class _AccountSheetState extends State<_AccountSheet> {
         ],
       ),
     ),
-  );
-}
-
-class _TransferDialog extends StatefulWidget {
-  final Account from;
-  final List<Account> options;
-  const _TransferDialog({required this.from, required this.options});
-  @override
-  State<_TransferDialog> createState() => _TransferDialogState();
-}
-
-class _TransferDialogState extends State<_TransferDialog> {
-  late Account to = widget.options.first;
-  final amount = TextEditingController();
-  String? error;
-
-  @override
-  void dispose() {
-    amount.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: C.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-    title: Text('Pindah dari ${widget.from.name}', style: T.display(20)),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Ke rekening', style: T.label(12.5)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final a in widget.options)
-              ChoiceChip(
-                label: IconLabel(
-                  AppIcons.of(a.icon),
-                  a.name,
-                  style: T.label(
-                    13,
-                    color: a.id == to.id ? C.on : C.text,
-                  ),
-                ),
-                selected: a.id == to.id,
-                selectedColor: C.accent,
-                labelStyle: T.label(
-                  13,
-                  color: a.id == to.id ? C.on : C.text,
-                ),
-                onSelected: (_) => setState(() => to = a),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: amount,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [RupiahFormatter()],
-          style: T.body(16),
-          decoration: const InputDecoration(
-            prefixText: 'Rp ',
-            hintText: 'Jumlah',
-          ),
-        ),
-        if (error != null) ...[
-          const SizedBox(height: 8),
-          Text(error!, style: T.body(13, color: C.coral)),
-        ],
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Batal'),
-      ),
-      FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: C.accent,
-          foregroundColor: C.on,
-        ),
-        onPressed: () {
-          final v = int.tryParse(amount.text.replaceAll(RegExp(r'[^0-9]'), ''));
-          if (v == null || v <= 0 || v > Account.maxAbs) {
-            return setState(() => error = 'Masukkan jumlah yang valid');
-          }
-          Navigator.pop(context, (to, v));
-        },
-        child: const Text('Pindahkan'),
-      ),
-    ],
   );
 }
 

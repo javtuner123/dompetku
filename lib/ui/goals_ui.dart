@@ -203,10 +203,7 @@ class GoalsScreen extends StatelessWidget {
                 ),
                 onPressed: () => showGoalEditor(context),
                 icon: const Icon(Icons.add_rounded),
-                label: Text(
-                  'Tambah target',
-                  style: T.display(16, color: C.on),
-                ),
+                label: Text('Tambah target', style: T.display(16, color: C.on)),
               ),
             ),
             const SizedBox(height: 14),
@@ -351,10 +348,7 @@ class _GoalSheetState extends State<_GoalSheet> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: ic == null
-                ? Text(
-                    label,
-                    style: T.label(13, color: sel ? C.on : C.text),
-                  )
+                ? Text(label, style: T.label(13, color: sel ? C.on : C.text))
                 : IconLabel(
                     ic,
                     label,
@@ -379,175 +373,178 @@ class _GoalSheetState extends State<_GoalSheet> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: C.faint,
-                      borderRadius: BorderRadius.circular(9),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: C.faint,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.goal == null ? 'Target baru' : 'Ubah target',
-                        style: T.display(22),
-                      ),
-                    ),
-                    if (widget.goal != null)
-                      IconButton(
-                        onPressed: _delete,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          color: C.coral,
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.goal == null ? 'Target baru' : 'Ubah target',
+                          style: T.display(22),
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 46,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: AppIcons.goalKeys.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final e = AppIcons.goalKeys[i];
-                      return GestureDetector(
-                        onTap: () => setState(() => icon = e),
-                        child: Container(
-                          width: 46,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: e == icon ? C.accent : C.surface2,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Icon(
-                            AppIcons.of(e),
-                            size: 22,
-                            color: e == icon ? C.on : C.text,
+                      if (widget.goal != null)
+                        IconButton(
+                          onPressed: _delete,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: C.coral,
                           ),
                         ),
-                      );
-                    },
+                    ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: name,
-                  maxLength: 40,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: T.body(16),
-                  decoration: deco('Nama, mis. Beli rumah'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: target,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [RupiahFormatter()],
-                  style: T.body(16),
-                  decoration: deco('Jumlah target', prefix: 'Rp '),
-                ),
-                const SizedBox(height: 16),
-                Text('Dana terkumpul diambil dari', style: T.label(12.5)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    chip(
-                      'Isi manual',
-                      accountId == null,
-                      () => setState(() => accountId = null),
-                      Icons.edit_rounded,
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 46,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: AppIcons.goalKeys.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final e = AppIcons.goalKeys[i];
+                        return GestureDetector(
+                          onTap: () => setState(() => icon = e),
+                          child: Container(
+                            width: 46,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: e == icon ? C.accent : C.surface2,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Icon(
+                              AppIcons.of(e),
+                              size: 22,
+                              color: e == icon ? C.on : C.text,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    for (final a in st.accounts)
-                      chip(
-                        a.name,
-                        accountId == a.id,
-                        () => setState(() => accountId = a.id),
-                        AppIcons.of(a.icon),
-                      ),
-                  ],
-                ),
-                if (accountId == null) ...[
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: name,
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: T.body(16),
+                    decoration: deco('Nama, mis. Beli rumah'),
+                  ),
                   const SizedBox(height: 10),
                   TextField(
-                    controller: saved,
+                    controller: target,
                     keyboardType: TextInputType.number,
                     inputFormatters: [RupiahFormatter()],
                     style: T.body(16),
-                    decoration: deco(
-                      'Sudah terkumpul (opsional)',
-                      prefix: 'Rp ',
-                    ),
+                    decoration: deco('Jumlah target', prefix: 'Rp '),
                   ),
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Saldo kantong ini otomatis dihitung sebagai dana terkumpul. '
-                      'Tip: buat kantong khusus, mis. "Tabungan rumah".',
-                      style: T.body(12.5, color: C.muted),
-                    ),
+                  const SizedBox(height: 16),
+                  Text('Dana terkumpul diambil dari', style: T.label(12.5)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      chip(
+                        'Isi manual',
+                        accountId == null,
+                        () => setState(() => accountId = null),
+                        Icons.edit_rounded,
+                      ),
+                      for (final a in st.accounts)
+                        chip(
+                          a.name,
+                          accountId == a.id,
+                          () => setState(() => accountId = a.id),
+                          AppIcons.of(a.icon),
+                        ),
+                    ],
                   ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
+                  if (accountId == null) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: saved,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [RupiahFormatter()],
+                      style: T.body(16),
+                      decoration: deco(
+                        'Sudah terkumpul (opsional)',
+                        prefix: 'Rp ',
+                      ),
+                    ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
                       child: Text(
-                        deadline == null
-                            ? 'Tanpa tenggat'
-                            : 'Tenggat: ${_monthYear(deadline!)}',
-                        style: T.body(14.5),
+                        'Saldo kantong ini otomatis dihitung sebagai dana terkumpul. '
+                        'Tip: buat kantong khusus, mis. "Tabungan rumah".',
+                        style: T.body(12.5, color: C.muted),
                       ),
                     ),
-                    if (deadline != null)
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          deadline == null
+                              ? 'Tanpa tenggat'
+                              : 'Tenggat: ${_monthYear(deadline!)}',
+                          style: T.body(14.5),
+                        ),
+                      ),
+                      if (deadline != null)
+                        TextButton(
+                          onPressed: () => setState(() => deadline = null),
+                          child: const Text('Hapus'),
+                        ),
                       TextButton(
-                        onPressed: () => setState(() => deadline = null),
-                        child: const Text('Hapus'),
+                        onPressed: _pickDeadline,
+                        child: Text(deadline == null ? 'Atur tenggat' : 'Ubah'),
                       ),
-                    TextButton(
-                      onPressed: _pickDeadline,
-                      child: Text(deadline == null ? 'Atur tenggat' : 'Ubah'),
-                    ),
+                    ],
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 4),
+                    Text(error!, style: T.body(13, color: C.coral)),
                   ],
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 4),
-                  Text(error!, style: T.body(13, color: C.coral)),
-                ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: C.accent,
-                      foregroundColor: C.on,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: C.accent,
+                        foregroundColor: C.on,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
                       ),
-                    ),
-                    onPressed: _save,
-                    child: Text(
-                      'Simpan target',
-                      style: T.display(17, color: C.on),
+                      onPressed: _save,
+                      child: Text(
+                        'Simpan target',
+                        style: T.display(17, color: C.on),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

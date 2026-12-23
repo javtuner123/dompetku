@@ -224,10 +224,17 @@ class _ObligationTile extends StatelessWidget {
               ' (${durationLabel(s.remainingCount!)})',
         ),
       if (o.tenor == 0)
-        (Icons.all_inclusive_rounded, 'Rutin tanpa akhir, tiap tgl ${o.dueDay}'),
-      if (acc != null) (Icons.account_balance_wallet_rounded, 'Dari ${acc.name}'),
+        (
+          Icons.all_inclusive_rounded,
+          'Rutin tanpa akhir, tiap tgl ${o.dueDay}',
+        ),
+      if (acc != null)
+        (Icons.account_balance_wallet_rounded, 'Dari ${acc.name}'),
       if (o.autoPay)
-        (Icons.bolt_rounded, 'Autodebet: dicatat otomatis di tanggal jatuh tempo'),
+        (
+          Icons.bolt_rounded,
+          'Autodebet: dicatat otomatis di tanggal jatuh tempo',
+        ),
     ];
 
     return Bento(
@@ -282,14 +289,18 @@ class _ObligationTile extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: IconLabel(icon, text, style: T.body(13, color: C.muted)),
             ),
-          if (s.state != DueState.paid && !s.finished && s.nextMonth != null) ...[
+          if (s.state != DueState.paid &&
+              !s.finished &&
+              s.nextMonth != null) ...[
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               height: 46,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: s.state == DueState.overdue ? C.coral : C.accent,
+                  backgroundColor: s.state == DueState.overdue
+                      ? C.coral
+                      : C.accent,
                   foregroundColor: C.on,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -326,7 +337,8 @@ Future<bool> showPaySheet(
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => _PaySheet(s, amount: amount, accountId: accountId, at: at),
+      builder: (_) =>
+          _PaySheet(s, amount: amount, accountId: accountId, at: at),
     ) ??
     false;
 
@@ -343,7 +355,9 @@ class _PaySheet extends StatefulWidget {
 class _PaySheetState extends State<_PaySheet> {
   late final Obligation o = widget.s.o;
   late final DateTime month = widget.s.nextMonth!;
-  late final amount = TextEditingController(text: dotsRp(widget.amount ?? o.amount));
+  late final amount = TextEditingController(
+    text: dotsRp(widget.amount ?? o.amount),
+  );
   late String? accountId = widget.accountId ?? o.accountId;
   late DateTime at = widget.at ?? DateTime.now();
   String? error;
@@ -373,8 +387,16 @@ class _PaySheetState extends State<_PaySheet> {
     }
     setState(() => busy = true);
     final st = context.read<AppState>();
-    final paidAt = DateUtils.isSameDay(at, DateTime.now()) ? DateTime.now() : at;
-    await st.payObligation(o, month, amount: v, at: paidAt, accountId: accountId);
+    final paidAt = DateUtils.isSameDay(at, DateTime.now())
+        ? DateTime.now()
+        : at;
+    await st.payObligation(
+      o,
+      month,
+      amount: v,
+      at: paidAt,
+      accountId: accountId,
+    );
     HapticFeedback.lightImpact();
     if (!mounted) return;
     Navigator.pop(context, true);
@@ -404,7 +426,8 @@ class _PaySheetState extends State<_PaySheet> {
           style: T.display(22),
           decoration: const InputDecoration(
             prefixText: 'Rp ',
-            helperText: 'Ubah bila nominal bulan ini berbeda (denda, bunga, dll.)',
+            helperText:
+                'Ubah bila nominal bulan ini berbeda (denda, bunga, dll.)',
           ),
         ),
         const SizedBox(height: 14),
@@ -439,14 +462,16 @@ class _PaySheetState extends State<_PaySheet> {
 // ---------------------------------------------------------------------------
 // Form tambah / ubah
 
-Future<void> showObligationEditor(BuildContext context, {Obligation? obligation}) =>
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => _EditorSheet(obligation),
-    );
+Future<void> showObligationEditor(
+  BuildContext context, {
+  Obligation? obligation,
+}) => showModalBottomSheet(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  barrierColor: Colors.black.withValues(alpha: 0.6),
+  builder: (_) => _EditorSheet(obligation),
+);
 
 class _EditorSheet extends StatefulWidget {
   final Obligation? o;
@@ -510,7 +535,10 @@ class _EditorSheetState extends State<_EditorSheet> {
     }
     if (d == null || d < 1 || d > 31) return (null, 'Tanggal jatuh tempo 1–31');
     if (t == null || t < 0 || t > Obligation.maxTenor) {
-      return (null, 'Isi lama cicilan (jumlah bulan), maks. ${Obligation.maxTenor}');
+      return (
+        null,
+        'Isi lama cicilan (jumlah bulan), maks. ${Obligation.maxTenor}',
+      );
     }
     if (hasEnd && t == 0) return (null, 'Isi lama cicilan (jumlah bulan)');
     if (p > t) return (null, 'Sudah dibayar tidak boleh lebih dari $t kali');
@@ -544,7 +572,9 @@ class _EditorSheetState extends State<_EditorSheet> {
     if (o == null) return setState(() => error = err);
     final st = context.read<AppState>();
     if (old == null && st.settings.obligations.length >= Obligation.maxItems) {
-      return setState(() => error = 'Maksimal ${Obligation.maxItems} kewajiban');
+      return setState(
+        () => error = 'Maksimal ${Obligation.maxItems} kewajiban',
+      );
     }
     await st.saveObligation(o);
     if (mounted) Navigator.pop(context);
@@ -610,7 +640,10 @@ class _EditorSheetState extends State<_EditorSheet> {
           prefixText: prefix,
           suffixText: suffix,
           counterText: '',
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 14,
+          ),
         );
     final preview = _preview(st);
 
@@ -676,8 +709,16 @@ class _EditorSheetState extends State<_EditorSheet> {
         Wrap(
           spacing: 8,
           children: [
-            _Choice('Ada akhirnya (tenor)', hasEnd, () => setState(() => hasEnd = true)),
-            _Choice('Rutin tanpa akhir', !hasEnd, () => setState(() => hasEnd = false)),
+            _Choice(
+              'Ada akhirnya (tenor)',
+              hasEnd,
+              () => setState(() => hasEnd = true),
+            ),
+            _Choice(
+              'Rutin tanpa akhir',
+              !hasEnd,
+              () => setState(() => hasEnd = false),
+            ),
           ],
         ),
         if (hasEnd) ...[
@@ -725,7 +766,7 @@ class _EditorSheetState extends State<_EditorSheet> {
           value: autoPay,
           onChanged: (v) => setState(() => autoPay = v),
           activeThumbColor: C.on,
-            activeTrackColor: C.accent,
+          activeTrackColor: C.accent,
           title: Text('Autodebet', style: T.body(15, weight: FontWeight.w600)),
           subtitle: Text(
             'Dicatat otomatis sebagai sudah dibayar di tanggal jatuh tempo.',
@@ -791,47 +832,50 @@ class _Sheet extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: C.faint,
-                    borderRadius: BorderRadius.circular(9),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: C.faint,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: T.display(22),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (onDelete != null)
-                    IconButton(
-                      onPressed: onDelete,
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        color: C.coral,
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: T.display(22),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ...children,
-            ],
+                    if (onDelete != null)
+                      IconButton(
+                        onPressed: onDelete,
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: C.coral,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ...children,
+              ],
+            ),
           ),
         ),
       ),

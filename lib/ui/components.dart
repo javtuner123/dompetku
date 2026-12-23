@@ -321,3 +321,75 @@ class EmptyState extends StatelessWidget {
         ]),
       );
 }
+
+/// Deretan pilihan mendatar yang menggulir sendiri ke pilihan aktif, supaya
+/// hasil tebakan selalu kelihatan.
+class ChipStrip extends StatefulWidget {
+  final int selected; // -1 = tidak ada
+  final double height;
+  final List<Widget> children;
+  const ChipStrip({
+    super.key,
+    required this.selected,
+    required this.height,
+    required this.children,
+  });
+  @override
+  State<ChipStrip> createState() => _ChipStripState();
+}
+
+class _ChipStripState extends State<ChipStrip> {
+  final _scroll = ScrollController();
+  final _active = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(ChipStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _reveal();
+  }
+
+  void _reveal({bool animate = true}) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = _active.currentContext?.findRenderObject();
+        if (!mounted || box == null || !_scroll.hasClients) return;
+        // Hanya deretan ini yang digulir, bukan seluruh form.
+        _scroll.position.ensureVisible(
+          box,
+          alignment: 0.3,
+          duration: animate ? const Duration(milliseconds: 200) : Duration.zero,
+          curve: Curves.easeOut,
+        );
+      });
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: widget.height,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, c) in widget.children.indexed)
+                Padding(
+                  key: i == widget.selected ? _active : null,
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                  child: c,
+                ),
+            ],
+          ),
+        ),
+      );
+}

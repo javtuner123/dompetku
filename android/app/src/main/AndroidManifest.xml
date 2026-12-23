@@ -68,7 +68,7 @@
             android:taskAffinity="com.dompetku.dompetku.quick"
             android:launchMode="singleTask"
             android:theme="@style/QuickInputTheme"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+            android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <!-- Layar "Bicara sekarang", dipakai aplikasi dan pop-up shortcut -->
         <activity

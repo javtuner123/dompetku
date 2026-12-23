@@ -78,6 +78,20 @@ class LocalDb {
     conflictAlgorithm: ConflictAlgorithm.replace,
   );
 
+  /// Simpan keduanya atau tidak sama sekali: uang yang dipindah tidak boleh
+  /// berkurang di satu rekening tanpa bertambah di rekening lain.
+  Future<void> upsertAccounts(List<Account> list) async {
+    final batch = (await db).batch();
+    for (final a in list) {
+      batch.insert(
+        'accounts',
+        a.toDb(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<List<Account>> accounts() async {
     final rows = await (await db).query(
       'accounts',

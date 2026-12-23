@@ -42,6 +42,29 @@ def regex_of(name):
     return re.search(r"r'(.*?)',?\n?\s*[,)]", b, re.S).group(1)
 
 
+AW = (ROOT / 'lib/services/account_words.dart').read_text(encoding='utf-8')
+AW_OUT = OUT.with_name('AccountWords.kt')
+
+
+def aw_block(name, end):
+    b = AW[AW.index(name):]
+    b = re.sub(r'//.*', '', b[:b.index(end)])
+    return b[b.index('=') + 1:]
+
+
+def aw_set(name, end='};'):
+    return ', '.join(q(w) for w in re.findall(r"'([^']*)'", aw_block(name, end)))
+
+
+def aw_regex(name):
+    b = AW[AW.index(f'static final {name} ='):]
+    return re.search(r"r'(.*?)'\);", b, re.S).group(1)
+
+
+nick = [(m.group(1), re.findall(r"'([^']*)'", m.group(2)))
+        for m in re.finditer(r"'(\w+)':\s*\[(.*?)\]", aw_block('static const nicknames', '};'), re.S)]
+sounds = re.findall(r"\('(\w+)', '(\w+)'\)", AW[AW.index('static String sound('):])
+
 people = word_list('people')
 not_names = word_list('notNames')
 
@@ -67,6 +90,10 @@ object QuickParser {{
         val expenseCategory: String,
         val incomeCategory: String,
         val accountId: String?,
+        /** Menyebut cash/tunai, tetapi belum ada rekening tunai. */
+        val newCash: Boolean,
+        /** Catatan sebelum kata "makan/beli/..." di depannya dibuang. */
+        val said: String,
     ) {{
         fun categoryFor(income: Boolean) = if (income) incomeCategory else expenseCategory
     }}
@@ -112,16 +139,19 @@ object QuickParser {{
     /** Kata kerja menerima -> pemasukan. */
     val incomeVerbs: List<String> = listOf({", ".join(q(w) for w in iv)})
 
-    private val people = setOf({", ".join(q(w) for w in people)})
-    private val notNames = setOf({", ".join(q(w) for w in not_names)})
+    val people = setOf({", ".join(q(w) for w in people)})
+    val notNames = setOf({", ".join(q(w) for w in not_names)})
     private val sender = Regex("""{regex_of('_sender')}""")
     private val toOther = Regex("""{regex_of('_toOther')}""")
     private val moneyFrom = Regex("""{regex_of('_moneyFrom')}""")
     private val comesIn = Regex("""{regex_of('_comesIn')}""")
     private val lead = Regex("""{regex_of('_lead')}""", RegexOption.IGNORE_CASE)
+    private val plainVerb = Regex("""{regex_of('_plainVerb')}""")
+    private val noteVerb = Regex("""{regex_of('_noteVerb')}""", RegexOption.IGNORE_CASE)
+    val moveVerb = Regex("""{regex_of('moveVerb')}""", RegexOption.IGNORE_CASE)
     private val tail = Regex("""{regex_of('_tail')}""", RegexOption.IGNORE_CASE)
 
-    private fun isKeyword(w: String) =
+    fun isKeyword(w: String) =
         expenseKeywords.values.any {{ w in it }} || incomeKeywords.values.any {{ w in it }}
 
     /** "ibu transfer 200 ribu", "uang jajan dari ibu": uangnya datang ke kita. */
@@ -160,7 +190,7 @@ object QuickParser {{
         return null
     }}
 
-    private fun oneTypo(a: String, b: String): Boolean {{
+    fun oneTypo(a: String, b: String): Boolean {{
         if (kotlin.math.abs(a.length - b.length) > 1) return false
         val i = a.commonPrefixWith(b).length
         val x = a.substring(i)
@@ -202,19 +232,13 @@ object QuickParser {{
     ): Result {{
         var text = SpokenText.normalize(input.trim())
 
-        // ---- Rekening: nama terpanjang yang muncul sebagai kata utuh ----
+        // ---- Rekening ----
         var accountId: String? = null
-        for ((id, name) in accounts.sortedByDescending {{ it.second.length }}) {{
-            val n = name.trim().lowercase()
-            if (n.isEmpty()) continue
-            val re = Regex(
-                "(?:\\\\b(?:pakai|pake|via|dari|lewat|ke|di)\\\\s+)?(?<![a-z0-9])" +
-                    Regex.escape(n) + "(?![a-z0-9])"
-            )
-            val m = re.find(text.lowercase()) ?: continue
-            accountId = id
-            text = (text.substring(0, m.range.first) + " " + text.substring(m.range.last + 1)).trim()
-            break
+        val found = AccountWords.pick(text, AccountWords.withCash(accounts))
+        val newCash = found?.id == AccountWords.NEW_CASH
+        if (found != null) {{
+            if (!newCash) accountId = found.id
+            text = (text.substring(0, found.start) + " " + text.substring(found.end)).trim()
         }}
         val lower = text.lowercase()
 
@@ -250,7 +274,11 @@ object QuickParser {{
         else if (lower.startsWith("-")) {{ income = false; detected = true }}
         var inc = match(lower, incomeKeywords)
         var exp = match(lower, expenseKeywords)
-        val own = findLearned(lower, inc != null || exp != null)
+        // "makan" di "makan gacoan" terlalu umum untuk mengalahkan koreksi.
+        val specific = lower.replace(plainVerb, " ")
+        val own = findLearned(lower,
+            (inc != null && match(specific, incomeKeywords) != null) ||
+                (exp != null && match(specific, expenseKeywords) != null))
         if (own != null) {{
             val hit = own.category to (exp?.second ?: inc?.second ?: 0)
             if (own.income) inc = hit else exp = hit
@@ -293,10 +321,15 @@ object QuickParser {{
             .replaceFirst(lead, "")
             .replaceFirst(tail, "")
             .trim()
-        if (note.isNotEmpty()) note = note[0].uppercaseChar() + note.substring(1)
-        if (note.length > 60) note = note.substring(0, 60)
+        fun tidy(t: String) =
+            (if (t.isEmpty()) t else t[0].uppercaseChar() + t.substring(1)).take(60)
+        val said = tidy(note)
+        // Kategorinya sudah "Makan", jadi keterangannya cukup "Molen".
+        if (!income) repeat(2) {{ note = note.replaceFirst(noteVerb, "") }}
+        note = tidy(note)
 
-        return Result(amount, income, category, note, detected, expenseCategory, incomeCategory, accountId)
+        return Result(amount, income, category, note, detected, expenseCategory, incomeCategory,
+            accountId, newCash, said)
     }}
 
     /** Beberapa transaksi dalam satu kalimat (lihat SpokenText.split). */
@@ -307,7 +340,33 @@ object QuickParser {{
     ): List<Result> =
         SpokenText.split(SpokenText.normalize(input.trim())) {{
             parse(it, defaultIncome, accounts).amount != null
-        }}.map {{ parse(it, defaultIncome, accounts) }}
+        }}.flatMap {{ splitByAmounts(it, accounts) }}.map {{ parse(it, defaultIncome, accounts) }}
+
+    /** Suara tidak punya koma: "sarapan 10rb bca makan siang 20rb mandiri". */
+    private fun splitByAmounts(text: String, accounts: List<Pair<String, String>>): List<String> {{
+        val amts = amountRe.findAll(text.lowercase()).filter {{
+            it.groups[1] != null || it.groups[3] != null || (value(it.groupValues[2], null) ?: 0) >= 1000
+        }}.toList()
+        if (amts.size < 2) return listOf(text)
+        val out = mutableListOf<String>()
+        var from = 0
+        for (i in 0 until amts.size - 1) {{
+            var cut = amts[i].range.last + 1
+            val next = amts[i + 1].range.first
+            val seg = text.substring(from, cut)
+            val move = moveVerb.containsMatchIn(seg)
+            for (k in (if (AccountWords.pick(seg, accounts) != null) 1 else 0) until (if (move) 2 else 1)) {{
+                val rest = text.substring(cut, next)
+                val acc = AccountWords.find(rest, accounts).firstOrNull()
+                if (acc != null && rest.substring(0, acc.start).isBlank()) cut += acc.end
+            }}
+            if (!Regex("[a-zA-Z]{{2,}}").containsMatchIn(text.substring(cut, next))) continue
+            out.add(text.substring(from, cut).trim())
+            from = cut
+        }}
+        out.add(text.substring(from).trim())
+        return out.filter {{ it.isNotEmpty() }}
+    }}
 
     private fun value(num: String, unit: String?): Long? {{
         val mult = when (unit?.lowercase()) {{
@@ -350,3 +409,175 @@ object QuickParser {{
 OUT.write_text(code, encoding='utf-8')
 print(f'OK: {len(exp)} kategori pengeluaran, {len(inc)} pemasukan, '
       f'{len(ev)} kata kerja keluar, {len(iv)} kata kerja masuk -> {OUT.name}')
+
+aw = f'''package com.dompetku.dompetku
+
+// FILE INI DIBUAT OTOMATIS oleh tool/gen_quick_parser_kt.py. Daftar katanya
+// dari lib/services/account_words.dart; logikanya ada di templat generator.
+
+/** Mengenali rekening walau salah dengar: "chrome" = Krom, "gope" = GoPay. */
+object AccountWords {{
+    data class Hit(
+        val id: String, val start: Int, val end: Int, val coreStart: Int,
+        val out: Boolean, val into: Boolean, val exact: Boolean,
+    )
+
+    const val NEW_CASH = "__tunai"
+    private val cashWords = setOf({aw_set('static const cashWords')})
+    private val cashHeard = listOf({aw_set('static const _cashHeard', '];')})
+    private val nicknames: Map<String, List<String>> = linkedMapOf(
+{kt_map(nick)}
+    )
+    private val generic = setOf({aw_set('static const _generic')})
+    private val ordinary = setOf({aw_set('static const _ordinary')})
+    private val prep = setOf({aw_set('static const _prep')})
+    private val notDana = setOf({aw_set('static const _notDana')})
+
+    private val tok = Regex("[a-z0-9]+")
+    private val digitsOnly = Regex("^\\\\d+$")
+    private val unitNext = Regex("""{aw_regex('_unitNext')}""")
+    private val afterAmount = Regex("""{aw_regex('_afterAmount')}""")
+    private val gap = Regex("""{aw_regex('_gap')}""")
+    private val lead = Regex("""{aw_regex('_lead')}""")
+    private val bareCashLead = Regex("""{aw_regex('_bareCashLead')}""")
+    private val outWord = Regex("""{aw_regex('_out')}""")
+    private val intoWord = Regex("""{aw_regex('_into')}""")
+    private val sounds = listOf({', '.join(f'{q(a)} to {q(b)}' for a, b in sounds)})
+
+    fun sound(s: String): String {{
+        var t = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+        for ((a, b) in sounds) t = t.replace(a, b)
+        t = t.replace(Regex("(.)\\\\1+"), "\\$1")
+        if (t.length > 4) t = t.replaceFirst(Regex("(?<=[^aiueo])e$|h$"), "")
+        return t
+    }}
+
+    fun isCash(name: String) = tok.findAll(name.lowercase()).any {{ it.value in cashWords }}
+
+    fun withCash(accounts: List<Pair<String, String>>) =
+        if (accounts.isEmpty() || accounts.any {{ isCash(it.second) }}) accounts
+        else accounts + (NEW_CASH to "Tunai")
+
+    private class Alias(val word: String, val id: String, val strong: Boolean, val guard: Boolean)
+
+    private fun isPlain(w: String) =
+        w in ordinary || w in generic || w in QuickParser.people || QuickParser.isKeyword(w)
+
+    private fun aliases(accounts: List<Pair<String, String>>): List<Alias> {{
+        val out = mutableListOf<Alias>()
+        val owners = linkedMapOf<String, MutableSet<String>>()
+        val weak = linkedMapOf<String, MutableSet<String>>()
+        fun MutableMap<String, MutableSet<String>>.put1(w: String, id: String) {{
+            getOrPut(w) {{ linkedSetOf() }}.add(id)
+        }}
+        for ((id, name) in accounts) {{
+            val words = tok.findAll(name.lowercase()).map {{ it.value }}.toList()
+            if (words.isEmpty()) continue
+            val joined = words.joinToString("")
+            out.add(Alias(joined, id, true, words.size == 1 && isPlain(joined)))
+            for (w in words) if (w.length >= 3 && w !in generic) owners.put1(w, id)
+            if (words.any {{ it in cashWords }}) {{
+                cashWords.forEach {{ owners.put1(it, id) }}
+                cashHeard.forEach {{ weak.put1(it, id) }}
+            }}
+            for ((k, v) in nicknames) {{
+                if (k in words || joined == k || (k.length >= 5 && k in joined)) {{
+                    owners.put1(k, id)
+                    v.forEach {{ weak.put1(it, id) }}
+                }}
+            }}
+        }}
+        for ((w, ids) in owners) if (ids.size == 1) out.add(Alias(w, ids.first(), true, isPlain(w)))
+        for ((w, ids) in weak) if (ids.size == 1 && w !in owners) out.add(Alias(w, ids.first(), false, true))
+        return out
+    }}
+
+    private class Cand(val id: String, val start: Int, val end: Int, val score: Int)
+
+    fun find(text: String, accounts: List<Pair<String, String>>): List<Hit> {{
+        if (accounts.isEmpty()) return emptyList()
+        val lower = text.lowercase()
+        val toks = tok.findAll(lower).toList()
+        val names = aliases(accounts)
+        val moving = QuickParser.moveVerb.containsMatchIn(lower)
+        val cands = mutableListOf<Cand>()
+        for (i in toks.indices) {{
+            val prepared = i > 0 && toks[i - 1].value in prep
+            val amountBefore = afterAmount.containsMatchIn(lower.substring(0, toks[i].range.first))
+            val near = prepared || amountBefore
+            var joined = ""
+            for (j in i until minOf(toks.size, i + 4)) {{
+                if (j > i && !gap.containsMatchIn(
+                        lower.substring(toks[j - 1].range.last + 1, toks[j].range.first))) break
+                joined += toks[j].value
+                val end = toks[j].range.last + 1
+                if (digitsOnly.matches(toks[j].value) && unitNext.containsMatchIn(lower.substring(end))) break
+                val next = toks.getOrNull(j + 1)?.value ?: ""
+                val snd = sound(joined)
+                val plain = isPlain(joined) || joined in QuickParser.notNames
+                for (a in names) {{
+                    var score = 0
+                    if (joined == a.word) {{
+                        if (joined == "cash" && next == "back") continue
+                        if (a.guard && a.strong) {{
+                            if (joined in ordinary) {{
+                                val starts = i == 0 && next == "ke"
+                                if (next in notDana || !(near || starts) ||
+                                    (amountBefore && !prepared && moving && (next == "dari" || next == "ke"))
+                                ) continue
+                            }} else if (!prepared) continue
+                        }}
+                        if (!a.strong && !(near || moving)) continue
+                        score = if (a.strong) 1000 else 600
+                    }} else if (a.strong && !plain && joined.length >= 3 && a.word.length >= 3) {{
+                        val want = sound(a.word)
+                        if (snd == want && (want.length >= 4 || near || moving)) score = 400
+                        else if (joined.length >= 5 && a.word.length >= 5 && joined[0] == a.word[0] &&
+                            !a.guard && near && QuickParser.oneTypo(joined, a.word)) score = 200
+                    }}
+                    if (score > 0) cands.add(Cand(a.id, toks[i].range.first, end, score + joined.length))
+                }}
+            }}
+        }}
+        val picked = mutableListOf<Cand>()
+        for (c in cands.sortedWith(compareBy({{ -it.score }}, {{ it.start }}))) {{
+            if (picked.none {{ it.id == c.id || (c.start < it.end && it.start < c.end) }}) picked.add(c)
+        }}
+        picked.sortBy {{ it.start }}
+        var limit = 0
+        return picked.map {{ p ->
+            val before = lower.substring(limit, p.start)
+            val l = (lead.find(before) ?: bareCashLead.find(before))?.value ?: ""
+            limit = p.end
+            Hit(p.id, p.start - l.length, p.end, p.start,
+                outWord.containsMatchIn(l), intoWord.containsMatchIn(l), p.score >= 1000)
+        }}
+    }}
+
+    fun pick(text: String, accounts: List<Pair<String, String>>): Hit? {{
+        val all = find(text, accounts)
+        return all.firstOrNull {{ it.out }} ?: all.firstOrNull()
+    }}
+
+    /** Ganti nama yang salah dengar dengan nama rekeningnya. */
+    fun repair(text: String, accounts: List<Pair<String, String>>): String {{
+        var out = text
+        for (h in find(text, accounts).reversed()) {{
+            if (!h.exact) out = out.replaceRange(h.coreStart, h.end, accounts.first {{ it.first == h.id }}.second)
+        }}
+        return out
+    }}
+
+    /** Dari beberapa dugaan mesin suara, ambil yang paling masuk akal. */
+    fun best(heard: List<String>, accounts: List<Pair<String, String>>): String? {{
+        fun score(t: String): Int {{
+            val r = QuickParser.parse(t, false, accounts)
+            return (if (r.amount != null) 4 else 0) + (if (r.accountId != null) 2 else 0) +
+                (if (r.typeDetected) 1 else 0)
+        }}
+        return heard.map {{ it.trim() }}.filter {{ it.isNotEmpty() }}.maxByOrNull {{ score(it) }}
+    }}
+}}
+'''
+AW_OUT.write_text(aw, encoding='utf-8')
+print(f'OK: {len(nick)} sebutan bank -> {AW_OUT.name}')

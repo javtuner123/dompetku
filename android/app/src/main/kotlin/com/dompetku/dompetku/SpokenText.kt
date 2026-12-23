@@ -75,10 +75,16 @@ object SpokenText {
         """\b(?:kemarin|kemaren|kmrn|semalam|semalem|(?:lalu|silam)\s*$|\w+\s+(?:hari|minggu|pekan|bulan)\s+(?:yang\s+|yg\s+)?lalu|se(?:minggu|bulan)\s+(?:yang\s+)?lalu|minggu\s+lalu|malam\s+tadi|tadi\s+malam|tanggal|tgl|\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)|hari\s+(?:senin|selasa|rabu|kamis|jumat|sabtu|minggu)|(?:senin|selasa|rabu|kamis|jumat|sabtu)\s+(?:lalu|kemarin)""" +
             """|(?:me)?nabung\w*|tabung\w*|celengan|\w*sisih\w*|setor\w*|nyetor|cicil\w*|nyicil|mencicil|angsur\w*|kpr|kos|kosan|kost|sewa|langganan|asuransi|kontrakan|iuran""" +
             """|\w*utang\w*|\w*pinj[ae]m\w*|minj[ae]m\w*|kasbon|\w*talang\w*|balikin|lunas\w*""" +
-            """|tarik|narik|ambil\s+(?:uang|duit|tunai|cash)|top\s?up|transfer|tf|trf|nransfer|pindah\w*|mindah\w*|geser)\b"""
+            """|tarik|narik|ambil\s+(?:uang|duit|tunai|cash)|top\s?up|transfer|tf|trf|nransfer|pindah\w*|mindah\w*|memindah\w*|mutasi|oper|alih(?:in|kan)|geser)\b"""
     )
 
-    fun needsApp(text: String) = richer.containsMatchIn(text)
+    /** Dua rekening = memindah uang; tunai tanpa rekening = perlu dibuatkan. */
+    fun needsApp(text: String, accounts: List<Pair<String, String>> = emptyList()): Boolean {
+        if (richer.containsMatchIn(text)) return true
+        val hits = AccountWords.find(text, AccountWords.withCash(accounts))
+        return hits.any { it.id == AccountWords.NEW_CASH } ||
+            (hits.any { it.into } && hits.size > 1)
+    }
 
     fun normalize(raw: String): String {
         if (raw.isEmpty()) return raw

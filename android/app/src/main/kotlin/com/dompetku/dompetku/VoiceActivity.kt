@@ -45,6 +45,7 @@ class VoiceActivity : Activity() {
 
     private val wt by lazy { WidgetTheme.of(this) }
     private val main = Handler(Looper.getMainLooper())
+    private val accounts by lazy { QuickInputActivity.readAccounts(this) }
     private var recognizer: SpeechRecognizer? = null
 
     /** Naik setiap percobaan baru; jawaban dari percobaan lama diabaikan. */
@@ -156,7 +157,10 @@ class VoiceActivity : Activity() {
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
         .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        // Jeda sebentar saat berpikir belum berarti selesai bicara.
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500)
 
     private fun hasDeviceEngine() =
         Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
@@ -206,7 +210,13 @@ class VoiceActivity : Activity() {
     @RequiresApi(31)
     private fun listenOnDevice() {
         release()
-        listen(SpeechRecognizer.createOnDeviceSpeechRecognizer(this), speechIntent()) { useService() }
+        val i = speechIntent()
+        // Nama rekening hanya diberitahukan ke mesin di dalam HP, tidak ke internet.
+        if (Build.VERSION.SDK_INT >= 33 && accounts.isNotEmpty()) {
+            i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,
+                ArrayList(accounts.map { it.second } + "tunai"))
+        }
+        listen(SpeechRecognizer.createOnDeviceSpeechRecognizer(this), i) { useService() }
     }
 
     /** Mesin suara biasa. Bisa memakai internet, jadi minta persetujuan dulu. */
@@ -313,7 +323,9 @@ class VoiceActivity : Activity() {
 
             override fun onResults(b: Bundle?) {
                 if (mine != turn) return
-                val t = words(b)
+                val t = AccountWords.best(
+                    b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty(), accounts,
+                ).orEmpty()
                 if (t.isEmpty()) return fail(SpeechRecognizer.ERROR_NO_MATCH)
                 setResult(RESULT_OK, Intent().putStringArrayListExtra(
                     RecognizerIntent.EXTRA_RESULTS, arrayListOf(t)))

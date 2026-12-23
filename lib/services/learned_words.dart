@@ -99,16 +99,18 @@ class LearnedWords {
 
   /// Ingat bahwa [note] masuk [category]. Mengembalikan ingatan barunya, atau
   /// null bila tidak ada yang perlu diingat.
-  static Future<LearnedWord?> learn(
-      String note, TxType type, String category) async {
+  /// [said]: kalimat lengkapnya ("Makan molen") bila [note] sudah diringkas.
+  static Future<LearnedWord?> learn(String note, TxType type, String category,
+      {String? said}) async {
     if (!isValidCategory(category, type)) return null;
-    final key = keyOf(note);
+    final text = (said ?? '').trim().isEmpty ? note : said!.trim();
+    final key = keyOf(text);
     if (key.isEmpty) return null;
     await load();
     final before = items;
     // Tanpa ingatan untuk kata ini, apakah hasilnya sudah benar?
     items = [for (final e in before) if (e.key != key) e];
-    final base = QuickParser.parse(note);
+    final base = QuickParser.parse(text);
     if (base.category == category && base.type == type) {
       if (items.length != before.length) await _save();
       return null;

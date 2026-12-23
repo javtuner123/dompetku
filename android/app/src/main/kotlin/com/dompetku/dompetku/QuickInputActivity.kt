@@ -39,6 +39,17 @@ class QuickInputActivity : Activity() {
     companion object {
         const val EXTRA_TYPE = "type"
         private const val REQ_VOICE = 4711
+
+        /** (id, nama) rekening yang dikirim Dart ke widget. */
+        fun readAccounts(ctx: Context): List<Pair<String, String>> = try {
+            val arr = JSONArray(HomeWidgetPlugin.getData(ctx).getString("accounts_json", "[]") ?: "[]")
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                o.getString("id") to o.getString("name")
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private val wt by lazy { WidgetTheme.of(this) }
@@ -57,6 +68,9 @@ class QuickInputActivity : Activity() {
     private var typeManual = false // user memilih jenis sendiri -> jangan ditimpa
     private var amount: Long? = null
     private var note = ""
+    private var said = "" // catatan lengkap, untuk mengingat koreksi
+    /** Keyboard dibuka sekali saat jendela siap, tidak dipaksa berulang. */
+    private var wantKeyboard = false
     private var saving = false
     /** Kalimat butuh layar cek di aplikasi (tanggal, pindah saldo, utang, ...). */
     private var inApp = false
@@ -65,6 +79,7 @@ class QuickInputActivity : Activity() {
 
     private data class Acc(val id: String, val name: String)
     private var accounts: List<Acc> = emptyList()
+    private var accPairs: List<Pair<String, String>> = emptyList()
     private var defaultAcc: String? = null
     private var accountId: String? = null
     private var accManual = false
@@ -88,15 +103,8 @@ class QuickInputActivity : Activity() {
             openApp()
             return
         }
-        accounts = try {
-            val arr = JSONArray(data.getString("accounts_json", "[]") ?: "[]")
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it)
-                Acc(o.getString("id"), o.getString("name"))
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        accPairs = readAccounts(this)
+        accounts = accPairs.map { Acc(it.first, it.second) }
         QuickParser.learned = try {
             val arr = JSONArray(data.getString("learned_json", "[]") ?: "[]")
             (0 until arr.length()).map {
@@ -156,7 +164,16 @@ class QuickInputActivity : Activity() {
             startVoice()
             return
         }
-        showKeyboard()
+        wantKeyboard = true
+        text.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && wantKeyboard) {
+            wantKeyboard = false
+            showKeyboard()
+        }
     }
 
     /** Warna sesuai tema yang dipilih di aplikasi. */
@@ -196,6 +213,9 @@ class QuickInputActivity : Activity() {
 
     /** Buka layar "Bicara sekarang" (VoiceActivity). */
     private fun startVoice() {
+        wantKeyboard = false
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(text.windowToken, 0)
         @Suppress("DEPRECATION")
         startActivityForResult(Intent(this, VoiceActivity::class.java), REQ_VOICE)
     }
@@ -218,10 +238,12 @@ class QuickInputActivity : Activity() {
         if (requestCode != REQ_VOICE) return
         val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (resultCode == RESULT_OK && !spoken.isNullOrBlank()) {
-            text.setText(spoken.take(200))
+            // Hasilnya tinggal dicek: keyboard tidak perlu muncul.
+            text.setText(AccountWords.repair(spoken, accPairs).take(200))
             text.setSelection(text.text.length)
         } else {
-            showKeyboard()
+            wantKeyboard = true
+            if (hasWindowFocus()) onWindowFocusChanged(true)
         }
     }
 
@@ -262,24 +284,25 @@ class QuickInputActivity : Activity() {
 
     private fun reparse(force: Boolean = false) {
         val raw = text.text.toString()
-        inApp = SpokenText.needsApp(raw)
+        inApp = SpokenText.needsApp(raw, accPairs)
         if (raw.isBlank()) {
             multi = emptyList()
             amount = null
             note = ""
+            said = ""
             if (!accManual) accountId = defaultAcc
             if (force || income != tabIncome) {
                 income = tabIncome
                 category = list.first().key
             }
         } else {
-            val accPairs = accounts.map { it.id to it.name }
             val many = QuickParser.parseMany(raw, tabIncome, accPairs)
             multi = if (many.size > 1) many else emptyList()
             val r = many.firstOrNull() ?: QuickParser.parse(raw, tabIncome, accPairs)
             if (!accManual) accountId = r.accountId ?: defaultAcc
             amount = r.amount
             note = r.note
+            said = r.said
             if (!typeManual && income != r.income) {
                 income = r.income
                 catManual = false
@@ -307,7 +330,12 @@ class QuickInputActivity : Activity() {
 
         val isMulti = multi.isNotEmpty()
         val typeRow = findViewById<View>(R.id.q_type_row)
-        typeRow.visibility = if (text.text.isBlank() || isMulti) View.GONE else View.VISIBLE
+        typeRow.visibility = when {
+            isMulti -> View.GONE
+            // Tempatnya tetap, supaya pop-up tidak naik turun.
+            text.text.isBlank() -> View.INVISIBLE
+            else -> View.VISIBLE
+        }
         findViewById<View>(R.id.q_cats_scroll).visibility = if (isMulti) View.GONE else View.VISIBLE
         val multiView = findViewById<TextView>(R.id.q_multi)
         multiView.visibility = if (isMulti) View.VISIBLE else View.GONE
@@ -389,6 +417,7 @@ class QuickInputActivity : Activity() {
     private fun renderAccounts() {
         if (accounts.isEmpty()) return
         accs.removeAllViews()
+        var selView: View? = null
         val items = accounts.map { Triple(it.id as String?, it.name, it.id == accountId) } +
             Triple(null, "Tanpa rekening", accountId == null)
         items.forEach { (id, label, sel) ->
@@ -405,9 +434,14 @@ class QuickInputActivity : Activity() {
                     renderAccounts()
                 }
             }
+            if (sel) selView = chip
             accs.addView(chip, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT
             ).apply { marginEnd = dp(8) })
+        }
+        selView?.let { v ->
+            val scroll = findViewById<HorizontalScrollView>(R.id.q_accs_scroll)
+            scroll.post { scroll.smoothScrollTo((v.left - dp(24)).coerceAtLeast(0), 0) }
         }
     }
 
@@ -438,7 +472,7 @@ class QuickInputActivity : Activity() {
                 "&note=${Uri.encode(note)}&n=${System.currentTimeMillis()}" +
                 (accountId?.let { "&acc=${Uri.encode(it)}" } ?: "") +
                 // kategori/jenis dipilih sendiri: ingat untuk berikutnya
-                (if (catManual || typeManual) "&fix=1" else "")
+                (if (catManual || typeManual) "&fix=1&said=${Uri.encode(said)}" else "")
         )
         HomeWidgetBackgroundIntent.getBroadcast(this, uri).send()
         SyncWorker.schedule(this)

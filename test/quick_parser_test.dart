@@ -83,7 +83,7 @@ void main() {
     expect(r.category, 'kopi');
     r = QuickParser.parse('bayar listrik 300rb pakai bank jago', accounts: acc);
     expect(r.accountId, 'a3');
-    expect(r.note, 'Bayar listrik');
+    expect(r.note, 'Listrik');
     r = QuickParser.parse('gaji 8jt ke bca', accounts: acc);
     expect(r.accountId, 'a1');
     expect(r.type, TxType.income);

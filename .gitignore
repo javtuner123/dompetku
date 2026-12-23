@@ -55,3 +55,6 @@ android/key.properties
 android/keystore/
 *.jks
 *.keystore
+
+# Berkas sementara kompilator Kotlin
+.kotlin/

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
+import '../services/account_words.dart';
 import '../services/voice_service.dart';
 import '../services/learned_words.dart';
 import '../services/quick_parser.dart';
@@ -16,6 +17,7 @@ import 'components.dart';
 import 'debts_ui.dart';
 import '../state/app_state.dart';
 import 'friends_ui.dart' show showSharedDeposit;
+import '../data/obligations.dart' show ObligationStatus;
 import 'obligations_ui.dart' show showPaySheet;
 import 'voice_sheets.dart';
 
@@ -33,6 +35,7 @@ Future<void> showEditSheet(BuildContext context, Txn t) =>
 Future<void> _show(BuildContext context, Widget sheet) => showModalBottomSheet(
   context: context,
   isScrollControlled: true,
+  useSafeArea: true,
   backgroundColor: Colors.transparent,
   barrierColor: Colors.black.withValues(alpha: 0.6),
   builder: (_) => sheet,
@@ -74,6 +77,21 @@ class _AddSheetState extends State<AddSheet> {
   // Ketik cepat: "Isi bensin 500rb" -> nominal + kategori + catatan otomatis.
   final quick = TextEditingController();
   final quickFocus = FocusNode();
+  final noteFocus = FocusNode();
+
+  /// Kunci tetap: susunan form berubah mengikuti tebakan, dan tanpa ini
+  /// kolom ketiknya dibuat ulang sehingga keyboard tutup-buka terus.
+  final _quickKey = GlobalKey();
+  final _noteKey = GlobalKey();
+
+  /// Catatan hasil bacaan terakhir dan kalimat lengkapnya.
+  String _autoNote = '', _said = '';
+
+  /// Nominal hasil bacaan terakhir; yang diketik di numpad tidak ditimpa.
+  String _autoDigits = '';
+
+  /// User menyebut cash, tetapi belum punya rekening tunai.
+  bool _newCash = false;
   late TxType _tabType = widget.initialType; // tab yang dipilih user
   bool _catManual = false; // user memilih kategori sendiri -> jangan ditimpa
   bool _typeManual = false; // user memilih jenis sendiri -> jangan ditimpa
@@ -93,6 +111,7 @@ class _AddSheetState extends State<AddSheet> {
   void initState() {
     super.initState();
     quickFocus.addListener(() => setState(() {}));
+    noteFocus.addListener(() => setState(() {}));
     final heard = widget.heard?.trim() ?? '';
     if (heard.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -105,19 +124,29 @@ class _AddSheetState extends State<AddSheet> {
   void dispose() {
     quick.dispose();
     quickFocus.dispose();
+    noteFocus.dispose();
     note.dispose();
     super.dispose();
   }
 
   void _onQuick(String v) {
     if (v.trim().isEmpty) {
-      _plain = false;
-      if (_multi.isNotEmpty || _special != null) {
-        setState(() {
-          _multi = const [];
-          _special = null;
-        });
-      }
+      // Kolom dikosongkan: hasil bacaan sebelumnya ikut dibersihkan.
+      setState(() {
+        _plain = _typeManual = _catManual = _newCash = false;
+        _multi = const [];
+        _special = null;
+        if (digits == _autoDigits) digits = '';
+        _autoDigits = '';
+        if (note.text == _autoNote) note.clear();
+        _autoNote = _said = '';
+        type = _tabType;
+        category = cats.first.key;
+        if (!_dateManual) date = DateTime.now();
+        if (!_accManual) {
+          accountId = context.read<AppState>().activeDefaultAccountId;
+        }
+      });
       return;
     }
     final st = context.read<AppState>();
@@ -132,16 +161,34 @@ class _AddSheetState extends State<AddSheet> {
               !_plain
           ? many.first
           : null;
-      _multiAcc = [for (final p in _multi) p.txn.accountId];
+      _multiAcc = [
+        for (final p in _multi)
+          p.txn.accountId ??
+              (p.txn.newCash && st.accounts.isNotEmpty
+                  ? AccountWords.newCashId
+                  : null),
+      ];
       if (!_dateManual) date = r.date ?? DateTime.now();
-      if (!_accManual) accountId = r.accountId ?? st.activeDefaultAccountId;
-      digits = r.amount == null ? '' : '${r.amount}';
+      _newCash = many.any((p) => p.txn.newCash) && st.accounts.isNotEmpty;
+      if (!_accManual) {
+        accountId =
+            r.accountId ??
+            (r.newCash && _newCash && many.length == 1
+                ? AccountWords.newCashId
+                : st.activeDefaultAccountId);
+      }
+      final read = r.amount == null ? '' : '${r.amount}';
+      if (read.isNotEmpty || digits == _autoDigits) digits = read;
+      _autoDigits = read;
       if (!_typeManual && type != r.type) {
         type = r.type;
         _catManual = false;
       }
       if (!_catManual) category = r.categoryFor(type);
-      note.text = r.note;
+      // Catatan yang sudah diubah sendiri tidak ditimpa.
+      if (note.text == _autoNote) note.text = r.note;
+      _autoNote = r.note;
+      _said = r.said;
     });
   }
 
@@ -184,31 +231,54 @@ class _AddSheetState extends State<AddSheet> {
     _onQuick(quick.text);
   }
 
-  Widget _typeHint() {
-    if (isEdit || quick.text.trim().isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
+  /// Satu baris bertinggi tetap di bawah kolom ketik, supaya form tidak
+  /// naik turun selagi mengetik.
+  Widget _hint() {
+    final special = _special;
+    final (
+      String text,
+      String action,
+      VoidCallback onTap,
+    ) = quick.text.trim().isEmpty
+        ? ('', 'Lihat contoh kalimat', () => showVoiceExamples(context))
+        : special != null
+        ? (
+            '${_describe(special).$2}: ${_describe(special).$3}',
+            'Bukan, transaksi biasa',
+            _asPlain,
+          )
+        : _typeManual
+        ? ('Jenis kamu pilih sendiri', 'Kembali ke otomatis', _backToAuto)
+        : ('Ditebak dari kalimatmu. Bisa diganti di bawah.', '', () {});
+    return SizedBox(
+      height: 40,
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              _typeManual
-                  ? 'Jenis kamu pilih sendiri'
-                  : 'Jenis ditebak dari kalimatmu. Salah? Ketuk di atas.',
-              style: T.label(12, color: C.muted),
-            ),
-          ),
-          if (_typeManual)
-            GestureDetector(
-              onTap: _backToAuto,
+          if (text.isNotEmpty)
+            Expanded(
               child: Text(
-                'Kembali ke otomatis',
-                style: T.label(12, color: accent),
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: T.label(13, color: C.muted),
               ),
+            ),
+          if (action.isNotEmpty)
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.only(left: text.isEmpty ? 0 : 8),
+              ),
+              onPressed: onTap,
+              child: Text(action),
             ),
         ],
       ),
     );
+  }
+
+  void _asPlain() {
+    _plain = true;
+    _onQuick(quick.text);
   }
 
   bool get isEdit => widget.editing != null;
@@ -238,10 +308,14 @@ class _AddSheetState extends State<AddSheet> {
 
   Future<void> _listen() async {
     final m = ScaffoldMessenger.of(context);
+    // Tanpa ini keyboard muncul lagi begitu layar suara ditutup.
+    FocusScope.of(context).unfocus();
     try {
       final t = await VoiceService.listen();
       if (t == null || !mounted) return;
-      await _useSentence(t);
+      await _useSentence(
+        AccountWords.repair(t, _context(context.read<AppState>()).accounts),
+      );
     } on VoiceUnavailable {
       m.showSnackBar(
         const SnackBar(
@@ -289,7 +363,13 @@ class _AddSheetState extends State<AddSheet> {
       VoiceKind.obligation => (
         Icons.event_available_rounded,
         'Bayar cicilan atau tagihan',
-        _nameIn(st.obligations.items, (s) => s.o.id == id, (s) => s.o.name),
+        id == null
+            ? 'Pilih cicilannya'
+            : _nameIn(
+                st.obligations.items,
+                (s) => s.o.id == id,
+                (s) => s.o.name,
+              ),
       ),
       VoiceKind.debt => (
         Icons.handshake_rounded,
@@ -300,34 +380,83 @@ class _AddSheetState extends State<AddSheet> {
     };
   }
 
-  Widget _specialBanner(VoiceItem v) {
-    final (icon, kind, what) = _describe(v);
+  /// Buka layar cek sesuai maksudnya; tutup form bila sudah tersimpan.
+  /// [saving]: user menekan Simpan, bukan baru selesai bicara.
+  Future<void> _confirm(VoiceItem v, {bool saving = false}) async {
+    final nav = Navigator.of(context);
+    FocusScope.of(context).unfocus();
+    final saved = await _openCheck(v, quick.text.trim());
+    if (!mounted) return;
+    if (saved) {
+      nav.pop();
+    } else if (_plain && saving && amount > 0) {
+      await _saveNow(); // "Bukan, catat biasa"
+    }
+  }
+
+  /// Ditanyakan setelah user selesai bicara atau menekan Simpan. Hasil:
+  /// tagihan yang dibayar, atau null. [plain] dipanggil bila bukan cicilan.
+  Future<ObligationStatus?> _askObligation(
+    VoiceItem v,
+    String heard,
+    VoidCallback plain,
+  ) async {
+    final open = [
+      for (final s in context.read<AppState>().obligations.items)
+        if (s.nextMonth != null) s,
+    ];
+    final match = open.where((s) => s.o.id == v.targetId).firstOrNull;
     final amt = v.amount ?? 0;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: C.surface2,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
+    final picked = await showAppSheet<Object>(
+      context,
+      (c) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconLabel(icon, kind, style: T.label(12.5, color: C.muted)),
-          const SizedBox(height: 6),
           Text(
-            '$what${amt > 0 ? ' · ${rp(amt)}' : ''}',
-            style: T.body(15, weight: FontWeight.w600),
+            match == null
+                ? 'Bayar cicilan yang mana?'
+                : 'Selesaikan ${match.o.name}?',
+            style: T.display(21),
+          ),
+          if (heard.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('Kamu bilang: "$heard"', style: T.body(13.5, color: C.muted)),
+          ],
+          const SizedBox(height: 16),
+          if (match != null)
+            PrimaryButton(
+              'Ya, bayar ${match.o.name}',
+              () => Navigator.pop(c, match),
+            )
+          else
+            for (final s in open)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  s.o.name,
+                  style: T.body(15.5, weight: FontWeight.w600),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: C.faint),
+                onTap: () => Navigator.pop(c, s),
+              ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(
+                amt > 0
+                    ? 'Bukan, catat ${rp(amt)} sebagai pengeluaran biasa'
+                    : 'Bukan, catat sebagai pengeluaran biasa',
+                textAlign: TextAlign.center,
+              ),
+            ),
           ),
         ],
       ),
     );
-  }
-
-  /// Buka layar cek sesuai maksudnya; tutup form bila sudah tersimpan.
-  Future<void> _confirm(VoiceItem v) async {
-    final nav = Navigator.of(context);
-    if (await _openCheck(v, quick.text.trim()) && mounted) nav.pop();
+    if (picked == false) plain();
+    return picked is ObligationStatus ? picked : null;
   }
 
   /// Layar cek untuk satu maksud. true bila disimpan.
@@ -363,9 +492,19 @@ class _AddSheetState extends State<AddSheet> {
           heard: heard,
         );
       case VoiceKind.obligation:
-        final s = st.obligations.items
-            .where((x) => x.o.id == v.targetId && x.nextMonth != null)
-            .firstOrNull;
+        var plain = false;
+        final s = await _askObligation(v, heard, () => plain = true);
+        if (!mounted) return false;
+        if (plain) {
+          // Dari daftar beberapa catatan: langsung simpan sebagai biasa.
+          if (_multi.isNotEmpty) {
+            if ((v.amount ?? 0) <= 0) return false;
+            await _addPlain(st, v.txn, v.txn.accountId ?? accountId);
+            return true;
+          }
+          _asPlain();
+          return false;
+        }
         if (s == null) return false;
         return showPaySheet(
           context,
@@ -424,12 +563,29 @@ class _AddSheetState extends State<AddSheet> {
     return '${d.day}/${d.month}';
   }
 
-  /// Cicilan boleh tanpa nominal: diisi dari tagihannya di layar cek.
+  /// "Tunai (baru)" dibuatkan rekeningnya saat benar-benar dipakai.
+  Future<String?> _account(AppState st, String? id) async {
+    if (id != AccountWords.newCashId) return id;
+    final has = st.accounts
+        .where((a) => AccountWords.isCash(a.name))
+        .firstOrNull;
+    return (has ?? await st.addAccount('Tunai', 'cash', 0)).id;
+  }
+
+  Future<void> _addPlain(AppState st, QuickParse p, String? acc) async =>
+      st.add(
+        type: p.type,
+        amount: p.amount!,
+        category: p.category,
+        note: p.note,
+        at: _at(_dateManual ? date : p.date),
+        accountId: await _account(st, acc),
+      );
+
+  /// Selain transaksi biasa boleh tanpa nominal: diisi di layar ceknya.
   bool get _multiReady =>
       _multi.isNotEmpty &&
-      _multi.every(
-        (p) => (p.amount ?? 0) > 0 || p.kind == VoiceKind.obligation,
-      );
+      _multi.every((p) => (p.amount ?? 0) > 0 || p.kind != VoiceKind.txn);
 
   bool get _canSave =>
       _special != null || (_multi.isEmpty ? amount > 0 : _multiReady);
@@ -437,6 +593,7 @@ class _AddSheetState extends State<AddSheet> {
   Future<void> _saveMulti() async {
     if (!_multiReady || _saving) return;
     _saving = true;
+    FocusScope.of(context).unfocus();
     HapticFeedback.mediumImpact();
     final st = context.read<AppState>();
     final m = ScaffoldMessenger.of(context);
@@ -444,15 +601,7 @@ class _AddSheetState extends State<AddSheet> {
     var saved = 0;
     for (final (i, v) in _multi.indexed) {
       if (v.kind != VoiceKind.txn) continue;
-      final p = v.txn;
-      await st.add(
-        type: p.type,
-        amount: p.amount!,
-        category: p.category,
-        note: p.note,
-        at: _at(_dateManual ? date : p.date),
-        accountId: _multiAcc[i] ?? accountId,
-      );
+      await _addPlain(st, v.txn, _multiAcc[i] ?? accountId);
       saved++;
     }
     // Sisanya dicek satu per satu di layarnya masing-masing.
@@ -472,6 +621,7 @@ class _AddSheetState extends State<AddSheet> {
     final st = context.read<AppState>();
     final id = _multiAcc[i] ?? accountId;
     final acc = st.accounts.where((a) => a.id == id).firstOrNull;
+    final label = id == AccountWords.newCashId ? 'Tunai' : acc?.name;
     final spoken = _multiAcc[i] != null;
     return GestureDetector(
       onTap: () async {
@@ -512,7 +662,7 @@ class _AddSheetState extends State<AddSheet> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
-          acc?.name ?? 'Rekening',
+          label ?? 'Rekening',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: T.label(11.5, color: spoken ? C.accent : C.muted),
@@ -626,12 +776,32 @@ class _AddSheetState extends State<AddSheet> {
         : old.category != category || old.type != type;
     final text = note.text.trim();
     if (!changed || text.isEmpty) return null;
-    return st.learnWord(text, type, category);
+    return st.learnWord(
+      text,
+      type,
+      category,
+      said: old == null && text == _autoNote ? _said : null,
+    );
   }
 
+  /// Bila penyimpanan gagal, tombolnya harus bisa dipakai lagi.
   Future<void> _save() async {
+    if (_saving) return;
+    try {
+      await _saveNow();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum tersimpan. Coba lagi.')),
+      );
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _saveNow() async {
     if (_multi.isNotEmpty) return _saveMulti();
-    if (_special != null) return _confirm(_special!);
+    if (_special != null) return _confirm(_special!, saving: true);
     if (amount <= 0 || _saving) return;
     _saving = true;
     HapticFeedback.mediumImpact();
@@ -653,7 +823,7 @@ class _AddSheetState extends State<AddSheet> {
         category: category,
         note: note.text.trim(),
         at: at,
-        accountId: accountId,
+        accountId: await _account(st, accountId),
       );
     } else {
       await st.add(
@@ -662,14 +832,18 @@ class _AddSheetState extends State<AddSheet> {
         category: category,
         note: note.text.trim(),
         at: at,
-        accountId: accountId,
+        accountId: await _account(st, accountId),
       );
     }
     final learned = await _learn(st);
     if (mounted) {
       final m = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      final done = isEdit ? 'Perubahan disimpan' : '${rp(amount)} tersimpan';
+      final done = isEdit
+          ? 'Perubahan disimpan'
+          : accountId == AccountWords.newCashId
+          ? '${rp(amount)} tersimpan. Rekening Tunai dibuat, isi saldonya lewat Kelola'
+          : '${rp(amount)} tersimpan';
       m.showSnackBar(
         SnackBar(
           content: Text(
@@ -738,264 +912,264 @@ class _AddSheetState extends State<AddSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final typing = quickFocus.hasFocus || noteFocus.hasFocus;
+    // Pindah saldo, cicilan, utang: rinciannya diisi di layar cek. Selagi
+    // mengetik susunannya dibiarkan, supaya form tidak naik turun.
+    final brief = _special != null && !typing;
     return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Container(
         decoration: BoxDecoration(
           color: C.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 44,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: C.faint,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (_multi.isEmpty && _special == null) ...[
-                Row(
-                  children: [
-                    Expanded(child: _typeToggle()),
-                    if (isEdit) ...[
-                      const SizedBox(width: 10),
-                      IconButton.filled(
-                        style: IconButton.styleFrom(
-                          backgroundColor: C.coral.withValues(alpha: 0.15),
-                          foregroundColor: C.coral,
-                        ),
-                        tooltip: 'Hapus',
-                        onPressed: _delete,
-                        icon: const Icon(Icons.delete_outline_rounded),
-                      ),
-                    ],
-                  ],
-                ),
-                _typeHint(),
-              ],
-              const SizedBox(height: 18),
-              if (isEdit)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('Ubah transaksi', style: T.label(12.5)),
-                ),
-              if (!isEdit) ...[
-                TextField(
-                  controller: quick,
-                  focusNode: quickFocus,
-                  style: T.body(16),
-                  maxLength: 200,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.done,
-                  onChanged: _onQuick,
-                  onSubmitted: (_) => _canSave ? _save() : null,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    prefixIcon: Icon(
-                      Icons.edit_rounded,
-                      color: accent,
-                      size: 20,
-                    ),
-                    suffixIcon: IconButton(
-                      tooltip: 'Catat dengan suara',
-                      onPressed: _listen,
-                      icon: Icon(Icons.mic_rounded, color: accent),
-                    ),
-                    hintText: 'Ketik atau ucapkan: "kopi 25rb"',
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: C.faint,
+                    borderRadius: BorderRadius.circular(9),
                   ),
                 ),
-                const SizedBox(height: 10),
-              ],
-              if (quick.text.trim().isEmpty && !isEdit)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    onPressed: () => showVoiceExamples(context),
-                    child: const Text('Lihat contoh kalimat'),
-                  ),
-                ),
-              if (_multi.isNotEmpty) ...[
-                _multiList(),
-                const SizedBox(height: 10),
-              ] else if (_special != null)
-                _specialBanner(_special!)
-              else ...[
-                // Nominal: angka langsung, tanpa animasi.
-                SizedBox(
-                  height: 64,
-                  child: FittedBox(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: 'Rp ',
-                            style: T.display(26, color: C.muted),
-                          ),
-                          TextSpan(
-                            text: amount == 0
-                                ? '0'
-                                : rp(amount).replaceFirst('Rp ', ''),
-                            style: T.display(
-                              46,
-                              color: amount == 0 ? C.faint : accent,
-                            ),
-                          ),
+                const SizedBox(height: 14),
+                // Isi bisa digulir; tombol Simpan selalu terlihat di bawahnya.
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isEdit) ..._editHeader() else ..._quickField(),
+                        if (brief) ...[
+                          _specialCard(_special!),
+                          const SizedBox(height: 14),
+                        ] else if (_multi.isNotEmpty) ...[
+                          _multiList(),
+                          const SizedBox(height: 10),
+                        ] else ...[
+                          if (!isEdit) _typeToggle(),
+                          _amountView(),
+                          const SizedBox(height: 10),
+                          _categories(),
+                          const SizedBox(height: 10),
                         ],
-                      ),
+                        if (!brief) ...[
+                          AccountPicker(
+                            selected: accountId,
+                            newCash: _newCash,
+                            onChanged: (id) => setState(() {
+                              accountId = id;
+                              _accManual = true;
+                            }),
+                          ),
+                          const SizedBox(height: 12),
+                          _noteAndDate(),
+                          const SizedBox(height: 14),
+                        ],
+                        // Keyboard HP sedang dipakai: numpad disembunyikan.
+                        if (!typing && !brief && _multi.isEmpty) ...[
+                          _numpad(),
+                          const SizedBox(height: 14),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
                 SizedBox(
-                  height: 44,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: cats.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final c = cats[i];
-                      final sel = c.key == category;
-                      return GestureDetector(
-                        onTap: () => setState(() {
-                          category = c.key;
-                          _catManual = true;
-                        }),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: sel ? c.color : C.surface2,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: IconLabel(
-                            c.icon,
-                            c.name,
-                            style: T.label(13, color: sel ? C.on : C.text),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (_special == null) ...[
-                AccountPicker(
-                  selected: accountId,
-                  onChanged: (id) => setState(() {
-                    accountId = id;
-                    _accManual = true;
-                  }),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _multi.isNotEmpty
-                          ? Text(
-                              'Tanggal untuk semuanya',
-                              style: T.body(14, color: C.muted),
-                            )
-                          : TextField(
-                              controller: note,
-                              style: T.body(15),
-                              maxLength: 60,
-                              decoration: const InputDecoration(
-                                counterText: '',
-                                hintText: 'Catatan (opsional)',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 13,
-                                ),
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: 8),
-                    Material(
-                      color: C.surface2,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
+                  width: double.infinity,
+                  height: 56,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: C.on,
+                      disabledBackgroundColor: C.surface2,
+                      disabledForegroundColor: C.faint,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        onTap: _pickDate,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 13,
-                          ),
-                          child: IconLabel(
-                            Icons.calendar_today_rounded,
-                            _multi.isNotEmpty && !_dateManual
-                                ? 'Sesuai kalimat'
-                                : _dayLabel(date),
-                            style: T.label(13, color: C.text),
-                          ),
-                        ),
                       ),
                     ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 14),
-              // Saat mengetik cepat, numpad disembunyikan (keyboard HP dipakai).
-              if (!quickFocus.hasFocus &&
-                  _multi.isEmpty &&
-                  _special == null) ...[
-                _numpad(),
-                const SizedBox(height: 14),
-              ],
-              SizedBox(
-                width: double.infinity,
-                height: 60,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: C.on,
-                    disabledBackgroundColor: C.surface2,
-                    disabledForegroundColor: C.faint,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                    onPressed: _canSave ? _save : null,
+                    child: Text(
+                      isEdit
+                          ? 'Simpan perubahan'
+                          : _special != null
+                          ? 'Cek lalu simpan'
+                          : (_multi.isNotEmpty
+                                ? 'Simpan ${_multi.length} catatan'
+                                : 'Simpan'),
+                      style: T.display(18, color: _canSave ? C.on : C.faint),
                     ),
                   ),
-                  onPressed: _canSave ? _save : null,
-                  child: Text(
-                    isEdit
-                        ? 'Simpan perubahan'
-                        : _special != null
-                        ? 'Cek lalu simpan'
-                        : (_multi.isNotEmpty
-                              ? 'Simpan ${_multi.length} catatan'
-                              : 'Simpan'),
-                    style: T.display(18, color: _canSave ? C.on : C.faint),
-                  ),
                 ),
-              ),
-              if (_special != null && amount > 0)
-                TextButton(
-                  onPressed: () {
-                    _plain = true;
-                    _onQuick(quick.text);
-                  },
-                  child: const Text('Catat sebagai transaksi biasa'),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  List<Widget> _editHeader() => [
+    Row(
+      children: [
+        Expanded(child: _typeToggle()),
+        const SizedBox(width: 10),
+        IconButton.filled(
+          style: IconButton.styleFrom(
+            backgroundColor: C.coral.withValues(alpha: 0.15),
+            foregroundColor: C.coral,
+          ),
+          tooltip: 'Hapus',
+          onPressed: _delete,
+          icon: const Icon(Icons.delete_outline_rounded),
+        ),
+      ],
+    ),
+    const SizedBox(height: 14),
+  ];
+
+  List<Widget> _quickField() => [
+    TextField(
+      key: _quickKey,
+      controller: quick,
+      focusNode: quickFocus,
+      style: T.body(16),
+      maxLength: 200,
+      textCapitalization: TextCapitalization.sentences,
+      textInputAction: TextInputAction.done,
+      onChanged: _onQuick,
+      onSubmitted: (_) => _canSave ? _save() : null,
+      decoration: InputDecoration(
+        counterText: '',
+        prefixIcon: Icon(Icons.edit_rounded, color: accent, size: 20),
+        suffixIcon: IconButton(
+          tooltip: 'Catat dengan suara',
+          onPressed: _listen,
+          icon: Icon(Icons.mic_rounded, color: accent),
+        ),
+        hintText: 'Ketik atau ucapkan: "kopi 25rb"',
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 14,
+        ),
+      ),
+    ),
+    _hint(),
+  ];
+
+  Widget _specialCard(VoiceItem v) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+    decoration: BoxDecoration(
+      color: C.surface2,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: _specialRow(v),
+  );
+
+  /// Nominal. Mengetuknya menutup keyboard dan memunculkan numpad.
+  Widget _amountView() => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => FocusScope.of(context).unfocus(),
+    child: SizedBox(
+      height: 64,
+      width: double.infinity,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Rp ',
+                style: T.display(24, color: C.muted),
+              ),
+              TextSpan(
+                text: amount == 0 ? '0' : rp(amount).replaceFirst('Rp ', ''),
+                style: T.display(42, color: amount == 0 ? C.faint : accent),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _categories() => ChipStrip(
+    height: 44,
+    selected: cats.indexWhere((c) => c.key == category),
+    children: [
+      for (final c in cats)
+        GestureDetector(
+          onTap: () => setState(() {
+            category = c.key;
+            _catManual = true;
+          }),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: c.key == category ? c.color : C.surface2,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: IconLabel(
+              c.icon,
+              c.name,
+              style: T.label(13, color: c.key == category ? C.on : C.text),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _noteAndDate() => Row(
+    children: [
+      Expanded(
+        child: _multi.isNotEmpty
+            ? Text('Tanggal untuk semuanya', style: T.body(14, color: C.muted))
+            : TextField(
+                key: _noteKey,
+                controller: note,
+                focusNode: noteFocus,
+                style: T.body(15),
+                maxLength: 60,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  counterText: '',
+                  hintText: 'Keterangan (opsional)',
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 13,
+                  ),
+                ),
+              ),
+      ),
+      const SizedBox(width: 8),
+      Material(
+        color: C.surface2,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _pickDate,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: IconLabel(
+              Icons.calendar_today_rounded,
+              _multi.isNotEmpty && !_dateManual
+                  ? 'Sesuai kalimat'
+                  : _dayLabel(date),
+              style: T.label(13, color: C.text),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _typeToggle() => Container(
     padding: const EdgeInsets.all(4),

@@ -1,4 +1,5 @@
 import '../data/debts.dart';
+import 'account_words.dart';
 import 'quick_parser.dart';
 
 /// Hasil membaca kalimat utang/piutang. Selalu dikonfirmasi user dulu.
@@ -240,7 +241,7 @@ class DebtParser {
     final d = parse(input);
     if (d == null || !d.payment) return d;
     final text = SpokenText.normalize(input.trim());
-    final acc = QuickParser.findAccount(text, accounts);
+    final acc = AccountWords.pick(text, accounts);
     if (acc == null) return d;
     // Baca ulang tanpa nama rekening supaya "BCA" tidak dikira nama orang.
     final rest = parse(text.replaceRange(acc.start, acc.end, ' '));
@@ -272,6 +273,13 @@ class DebtParser {
       final left = t.sublist(0, p);
       final right = t.sublist(p + 1);
       final meLeft = _meIndex(t, 0, p) >= 0;
+      // "cicil hp 300rb", "nyicil motor": barang, bukan membayar utang orang.
+      if (!hasOwe &&
+          explicit == null &&
+          t[p].contains('cicil') &&
+          (right.isEmpty || _things.contains(right.first) || _name(right) == null)) {
+        return null;
+      }
       final DebtKind kind;
       String? who;
       if (meLeft) {

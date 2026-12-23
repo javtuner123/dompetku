@@ -491,8 +491,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   List<LearnedWord> get learned => LearnedWords.items;
 
   /// Ingat koreksi kategori; null bila tidak ada yang perlu diingat.
-  Future<LearnedWord?> learnWord(String note, TxType type, String category) async {
-    final w = await LearnedWords.learn(note, type, category);
+  Future<LearnedWord?> learnWord(String note, TxType type, String category,
+      {String? said}) async {
+    final w = await LearnedWords.learn(note, type, category, said: said);
     _learnedChanged();
     return w;
   }
@@ -604,17 +605,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Pindah saldo antar rekening (top up e-wallet, tarik tunai, dll.).
   /// Bukan pemasukan/pengeluaran, jadi statistik tidak berubah.
   Future<void> transfer(Account from, Account to, int amount) async {
+    if (from.id == to.id || amount <= 0) return;
     final now = DateTime.now();
-    await LocalDb.instance.upsertAccount(
+    await LocalDb.instance.upsertAccounts([
       from.copyWith(
         opening: from.opening - amount,
         updatedAt: now,
         synced: false,
       ),
-    );
-    await LocalDb.instance.upsertAccount(
       to.copyWith(opening: to.opening + amount, updatedAt: now, synced: false),
-    );
+    ]);
     await _afterChange();
   }
 

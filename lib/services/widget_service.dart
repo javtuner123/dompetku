@@ -235,7 +235,8 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
         ),
       );
       if (uri.queryParameters['fix'] == '1') {
-        await LearnedWords.learn(note, type, cat);
+        await LearnedWords.learn(note, type, cat,
+            said: uri.queryParameters['said']);
       }
       await prefs.setString('w_last_tx', id);
       await prefs.setInt('w_last_tx_at', now.millisecondsSinceEpoch);

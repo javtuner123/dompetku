@@ -18,10 +18,10 @@ void main() {
       LearnedWords.learn(note, type, category);
 
   test('kata baru diingat setelah dikoreksi', () async {
-    expect(cat('gacoan 15 ribu'), 'lainnya');
-    expect((await teach('Gacoan', 'makan'))!.key, 'gacoan');
-    expect(cat('gacoan 15 ribu'), 'makan');
-    expect(cat('gacoannya 20 ribu pakai bca'), 'makan');
+    expect(cat('mbokjum 15 ribu'), 'lainnya');
+    expect((await teach('Mbokjum', 'makan'))!.key, 'mbokjum');
+    expect(cat('mbokjum 15 ribu'), 'makan');
+    expect(cat('mbokjumnya 20 ribu pakai bca'), 'makan');
     expect(cat('kopi 20 ribu'), 'kopi');
   });
 
@@ -44,30 +44,30 @@ void main() {
   });
 
   test('nama teman dan kata umum tidak diingat', () async {
-    expect((await teach('Gacoan sama Budi', 'makan'))!.key, 'gacoan');
+    expect((await teach('Mbokjum sama Budi', 'makan'))!.key, 'mbokjum');
     expect(await teach('Bayar', 'tagihan'), isNull);
     expect(await teach('', 'makan'), isNull);
     expect(await teach('Cicilan Budi', 'bayar_utang'), isNull);
   });
 
   test('koreksi terakhir menang, kembali ke tebakan asli = lupakan', () async {
-    await teach('Gacoan', 'makan');
-    await teach('Gacoan', 'hiburan');
+    await teach('Mbokjum', 'makan');
+    await teach('Mbokjum', 'hiburan');
     expect(LearnedWords.items.length, 1);
-    expect(cat('gacoan 15 ribu'), 'hiburan');
+    expect(cat('mbokjum 15 ribu'), 'hiburan');
     await teach('Kopi susu', 'makan');
     expect(await teach('Kopi susu', 'kopi'), isNull);
-    expect(LearnedWords.items.map((e) => e.key), ['gacoan']);
+    expect(LearnedWords.items.map((e) => e.key), ['mbokjum']);
   });
 
   test('tersimpan, bisa dilupakan, dan hilang saat keluar akun', () async {
-    await teach('Gacoan', 'makan');
+    await teach('Mbokjum', 'makan');
     await teach('Mall', 'belanja');
     LearnedWords.items = const [];
     await LearnedWords.load();
     expect(LearnedWords.items.length, 2);
     await LearnedWords.forget('mall');
-    expect(LearnedWords.items.single.key, 'gacoan');
+    expect(LearnedWords.items.single.key, 'mbokjum');
     await SettingsStore.wipeUserData();
     await LearnedWords.load();
     expect(LearnedWords.items, isEmpty);
@@ -82,8 +82,8 @@ void main() {
     ];
     SharedPreferences.setMockInitialValues(
         {LearnedWords.prefsKey: LearnedWords.encode()});
-    await teach('Gacoan', 'makan');
+    await teach('Mbokjum', 'makan');
     expect(LearnedWords.items.length, LearnedWords.maxItems);
-    expect(LearnedWords.items.last.key, 'gacoan');
+    expect(LearnedWords.items.last.key, 'mbokjum');
   });
 }
