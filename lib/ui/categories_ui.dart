@@ -60,13 +60,7 @@ class _EditorState extends State<_Editor> {
     final old = widget.old;
     final v = name.text.trim();
     final twin = v.isEmpty ? null : Categories.named(v, type, except: old?.key);
-    final full = old == null &&
-        Categories.custom.where((c) => !c.hidden).length >= Categories.maxCustom;
-    final hint = full
-        ? 'Sudah ${Categories.maxCustom} kategori. Hapus yang tidak dipakai dulu.'
-        : twin != null
-            ? 'Kategori ${twin.name} sudah ada.'
-            : null;
+    final hint = twin == null ? null : 'Kategori ${twin.name} sudah ada.';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(old == null ? 'Kategori baru' : 'Ubah kategori', style: T.display(20)),
       const SizedBox(height: 14),

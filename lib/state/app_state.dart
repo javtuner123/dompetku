@@ -11,13 +11,17 @@ import '../data/categories.dart';
 import '../data/db.dart';
 import '../services/holiday_service.dart';
 import '../data/bank_presets.dart';
+import '../data/backup.dart';
+import '../services/backup_service.dart';
 import '../services/bank_auto_service.dart';
 import '../services/salary_service.dart';
 import '../services/update_service.dart';
 import '../data/goals.dart';
+import '../data/items.dart';
 import '../data/debts.dart';
 import '../data/obligations.dart';
 import '../services/obligation_service.dart';
+import '../services/extra_words.dart';
 import '../services/friends_service.dart';
 import '../data/models.dart';
 import '../data/settings_store.dart';
@@ -266,6 +270,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> checkUpdate({bool force = false}) async {
     version ??= await UpdateService.current();
+    if (force) unawaited(refreshWords(force: true));
     try {
       update = await UpdateService.check(force: force);
       updateError = null;
@@ -342,6 +347,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Tarif bank (bawaan + unduhan dari GitHub), untuk usulan di form rekening.
   BankRates bankRates = BankRates.empty;
 
+  /// Kata tambahan untuk kamus, seminggu sekali.
+  Future<void> refreshWords({bool force = false}) async {
+    if (!await ExtraWords.refreshIfStale(force: force)) return;
+    await LearnedWords.load();
+    notifyListeners();
+    WidgetService.refresh();
+  }
+
   Future<void> refreshBankRates() async {
     if (bankRates.products.isEmpty) bankRates = await BankRatesService.load();
     if (await BankRatesService.refreshIfStale()) {
@@ -381,6 +394,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     accountNames = await LocalDb.instance.accountNames();
     transfersLocal = await SettingsStore.transfersLocal();
     settings = await SettingsStore.load(); // sebelum kata: memuat kategori
+    await ExtraWords.load();
     await LearnedWords.load();
     defaultAccountId = await SettingsStore.defaultAccount();
     serverOutdated = await SettingsStore.serverOutdated();
@@ -388,7 +402,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     debtRows = await LocalDb.instance.debts();
     final cloudDebts = await SettingsStore.debtsInCloud();
     debtsLocal = cloudDebts == false;
-    pending = await LocalDb.instance.pendingCount(debts: cloudDebts == true);
+    pending = await LocalDb.instance.pendingCount(
+      debts: cloudDebts == true,
+      items: await SettingsStore.itemsInCloud() == true,
+    );
     _recompute();
     // Statistik untuk teman (tanpa nominal), dibatasi tiap 3 jam.
     if (requiresLogin) {
@@ -435,6 +452,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     sync(full: true);
     refreshHolidays();
     refreshBankRates();
+    refreshWords();
   }
 
   /// [full] = cocokkan juga data yang dihapus di server (tarik-untuk-refresh,
@@ -467,6 +485,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (requiresLogin &&
         await LocalDb.instance.pendingCount(
               debts: await SettingsStore.debtsInCloud() == true,
+              items: await SettingsStore.itemsInCloud() == true,
             ) >
             0) {
       await WidgetService.scheduleSyncWhenOnline();
@@ -493,7 +512,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> signOut() async {
     await SyncService.signOut();
-    await LearnedWords.clear();
+    LearnedWords.items = const []; // tabelnya sudah dikosongkan signOut
     await WidgetService.clear();
     await NotificationService.cancelAll();
     txns = [];
@@ -584,6 +603,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void _learnedChanged() {
     notifyListeners();
     WidgetService.refresh();
+    sync();
   }
 
   Future<void> remove(Txn t) async {
@@ -745,64 +765,74 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  Future<void> saveGoal(Goal g) async {
-    final list = [...settings.goals];
-    final i = list.indexWhere((x) => x.id == g.id);
-    if (i >= 0) {
-      list[i] = g;
-    } else if (list.length < Goal.maxGoals) {
-      list.add(g);
-    }
-    await updateSettings(settings.copyWith(goals: list));
+  /// Simpan target/cicilan/kategori, lalu muat ulang dari penyimpanannya.
+  Future<void> _putItem(String kind, String key, Map<String, Object?> data) async {
+    await Items.store.put(Item(kind, key, data));
+    await _itemsChanged();
   }
 
-  Future<void> deleteGoal(Goal g) => updateSettings(
-    settings.copyWith(
-      goals: settings.goals.where((x) => x.id != g.id).toList(),
-    ),
-  );
+  Future<void> _removeItem(String kind, String key) async {
+    await Items.store.remove([Item.idOf(kind, key)]);
+    await _itemsChanged();
+  }
+
+  Future<void> _itemsChanged() async {
+    await SettingsStore.itemsChanged();
+    settings = await SettingsStore.load();
+    _recompute();
+    await NotificationService.schedule(settings);
+    WidgetService.refresh();
+    sync();
+  }
+
+  Future<void> saveGoal(Goal g) => _putItem(Item.goal, g.id, g.toJson());
+
+  Future<void> deleteGoal(Goal g) => _removeItem(Item.goal, g.id);
 
   // ---------- Cicilan & kewajiban ----------
 
   Future<void> saveObligation(Obligation o) async {
-    final list = [...settings.obligations];
-    final i = list.indexWhere((x) => x.id == o.id);
-    if (i >= 0) {
-      list[i] = o;
-    } else if (list.length < Obligation.maxItems) {
-      list.add(o);
-    }
-    await updateSettings(settings.copyWith(obligations: list));
+    await _putItem(Item.obligation, o.id, o.toJson());
     // Autodebet yang baru dinyalakan bisa langsung mencatat bulan ini.
     if (await ObligationService.runDue() > 0) await _afterChange();
   }
 
-  /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
   // ---------- Kategori buatan sendiri ----------
 
   /// Tambah kategori, atau ubah [old].
   Future<Category> saveCategory(String name, String icon, TxType type,
       {Category? old}) async {
     final clean = name.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final (list, c) = old == null
-        ? Categories.added(clean, icon, type)
-        : () {
-            final c = old.copyWith(name: clean, iconKey: icon);
-            return ([for (final x in Categories.custom) x.key == c.key ? c : x], c);
-          }();
-    await updateSettings(settings.copyWith(categories: list));
+    final c = old == null
+        ? Categories.added(clean, icon, type).$2
+        : old.copyWith(name: clean, iconKey: icon);
+    await _putItem(Item.category, c.key, Categories.toJson([c]).first);
     return c;
   }
 
   /// Yang masih dipakai transaksi hanya disembunyikan, supaya namanya tetap ada.
   Future<void> deleteCategory(Category c) async {
     final used = txns.any((t) => t.category == c.key);
-    await updateSettings(settings.copyWith(categories: [
-      for (final x in Categories.custom)
-        if (x.key != c.key) x else if (used) x.copyWith(hidden: true),
-    ]));
+    if (used) {
+      await _putItem(
+        Item.category,
+        c.key,
+        Categories.toJson([c.copyWith(hidden: true)]).first,
+      );
+    } else {
+      await _removeItem(Item.category, c.key);
+    }
     await LearnedWords.load(); // buang ingatan ke kategori ini
     notifyListeners();
+  }
+
+  // ---------- Cadangan ----------
+
+  Future<int> restoreBackup(Backup b, {required bool undelete}) async {
+    final n = await BackupService.restore(b, undelete: undelete);
+    await _afterChange();
+    await NotificationService.schedule(settings);
+    return n;
   }
 
   // ---------- Utang & piutang ----------
@@ -888,11 +918,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return r.used;
   }
 
-  Future<void> deleteObligation(Obligation o) => updateSettings(
-    settings.copyWith(
-      obligations: settings.obligations.where((x) => x.id != o.id).toList(),
-    ),
-  );
+  /// Hapus kewajiban. Riwayat pembayarannya tetap ada sebagai transaksi.
+  Future<void> deleteObligation(Obligation o) =>
+      _removeItem(Item.obligation, o.id);
 
   /// Tandai bulan [month] sudah dibayar (dicatat sebagai pengeluaran).
   Future<Txn> payObligation(

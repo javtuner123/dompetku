@@ -621,6 +621,37 @@ class QuickParser {
     ],
   };
 
+  /// Kamus yang dipakai: bawaan ditambah kata dari assets/words.json.
+  static Map<String, List<String>> _exp = expenseKeywords;
+  static Map<String, List<String>> _inc = incomeKeywords;
+  static Map<String, List<String>> get expenseWords => _exp;
+  static Map<String, List<String>> get incomeWords => _inc;
+
+  /// Tambahkan kata. Yang sudah ada di kategori lain dipindahkan.
+  static void extend(
+    Map<String, List<String>> expense,
+    Map<String, List<String>> income,
+  ) {
+    final moved = {
+      for (final l in [...expense.values, ...income.values]) ...l,
+    };
+    Map<String, List<String>> join(
+      Map<String, List<String>> base,
+      Map<String, List<String>> more,
+    ) => moved.isEmpty
+        ? base
+        : {
+            for (final k in {...base.keys, ...more.keys})
+              k: [
+                for (final w in base[k] ?? const <String>[])
+                  if (!moved.contains(w)) w,
+                ...?more[k],
+              ],
+          };
+    _exp = join(expenseKeywords, expense);
+    _inc = join(incomeKeywords, income);
+  }
+
   /// Kata kerja "memberi / membayar" -> pengeluaran, mengalahkan kata benda
   /// pemasukan ("bonus kasih orang" = pengeluaran). Nilai = kategori cadangan
   /// bila tidak ada kata benda lain yang cocok ('' = lainnya).
@@ -844,7 +875,7 @@ class QuickParser {
           );
       if (name && !_toOther.hasMatch(rest) && !people.contains(next)) {
         if (m[2] != 'bayar') return true;
-        if (known && _match(rest, expenseKeywords) == null) return true;
+        if (known && _match(rest, _exp) == null) return true;
       }
     }
     if (paying) return false;
@@ -854,12 +885,12 @@ class QuickParser {
 
   /// Ada kata kamus di [text]?
   static bool hasKeyword(String text) =>
-      _match(text, expenseKeywords) != null ||
-      _match(text, incomeKeywords) != null;
+      _match(text, _exp) != null ||
+      _match(text, _inc) != null;
 
   static bool isKeyword(String w) =>
-      expenseKeywords.values.any((l) => l.contains(w)) ||
-      incomeKeywords.values.any((l) => l.contains(w));
+      _exp.values.any((l) => l.contains(w)) ||
+      _inc.values.any((l) => l.contains(w));
 
   /// Bentuk lain dan salah dengar: "bensinnya", "parkiran", "bengsin".
   static ({String key, int pos})? _loose(
@@ -1029,16 +1060,16 @@ class QuickParser {
       type = TxType.expense;
       typeDetected = true;
     }
-    var inc = _match(lower, incomeKeywords);
-    var exp = _match(lower, expenseKeywords);
+    var inc = _match(lower, _inc);
+    var exp = _match(lower, _exp);
     // Koreksi user sebelumnya lebih dipercaya daripada tebakan.
     // "makan" di "makan gacoan" terlalu umum untuk mengalahkan koreksi.
     final specific = lower.replaceAll(_plainVerb, ' ');
     final own = LearnedWords.find(
       lower,
       known:
-          (inc != null && _match(specific, incomeKeywords) != null) ||
-          (exp != null && _match(specific, expenseKeywords) != null),
+          (inc != null && _match(specific, _inc) != null) ||
+          (exp != null && _match(specific, _exp) != null),
     );
     if (own != null) {
       final hit = (key: own.category, pos: exp?.pos ?? inc?.pos ?? 0);
@@ -1049,8 +1080,8 @@ class QuickParser {
       }
     }
     if (inc == null && exp == null) {
-      exp = _loose(lower, expenseKeywords);
-      if (exp == null) inc = _loose(lower, incomeKeywords);
+      exp = _loose(lower, _exp);
+      if (exp == null) inc = _loose(lower, _inc);
     }
     final ev = _match(lower, {
       for (final e in expenseVerbs.keys) e: [e],
@@ -1378,9 +1409,30 @@ class SpokenText {
       )
       .replaceAll(_fixWord, '');
 
+  /// Salah dengar -> yang dimaksud, dari assets/words.json.
+  static set heard(Map<String, String> m) {
+    _heard = m;
+    _heardRe = m.isEmpty ? null : wordsRe(m.keys);
+  }
+
+  static Map<String, String> _heard = const {};
+  static RegExp? _heardRe;
+
+  /// Salah satu dari [words] sebagai kata utuh; yang terpanjang menang.
+  static RegExp wordsRe(Iterable<String> words) {
+    final l = [...words]..sort((a, b) => b.length.compareTo(a.length));
+    return RegExp(
+      '(?<![a-z0-9])(?:${l.map(RegExp.escape).join('|')})(?![a-z0-9])',
+      caseSensitive: false,
+    );
+  }
+
   static String normalize(String raw) {
     if (raw.isEmpty) return raw;
     var input = raw;
+    if (_heardRe case final re?) {
+      input = input.replaceAllMapped(re, (m) => _heard[m[0]!.toLowerCase()]!);
+    }
     for (final (re, to) in _slang) {
       input = input.replaceAllMapped(
         re,

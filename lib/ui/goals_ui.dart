@@ -275,9 +275,6 @@ class _GoalSheetState extends State<_GoalSheet> {
     if (t == null || t <= 0) return setState(() => error = 'Isi jumlah target');
     if (s == null) return setState(() => error = 'Dana terkumpul tidak valid');
     final st = context.read<AppState>();
-    if (widget.goal == null && st.settings.goals.length >= Goal.maxGoals) {
-      return setState(() => error = 'Maksimal ${Goal.maxGoals} target');
-    }
     final g = (widget.goal ?? Goal(id: const Uuid().v4(), name: n, target: t))
         .copyWith(
           name: n,

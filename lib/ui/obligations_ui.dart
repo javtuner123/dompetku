@@ -156,9 +156,7 @@ class ObligationsScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                 ),
-                onPressed: st.settings.obligations.length >= Obligation.maxItems
-                    ? null
-                    : () => showObligationEditor(context),
+                onPressed: () => showObligationEditor(context),
                 icon: const Icon(Icons.add_rounded),
                 label: Text(
                   'Tambah cicilan / kewajiban',
@@ -571,11 +569,6 @@ class _EditorSheetState extends State<_EditorSheet> {
     final (o, err) = _read();
     if (o == null) return setState(() => error = err);
     final st = context.read<AppState>();
-    if (old == null && st.settings.obligations.length >= Obligation.maxItems) {
-      return setState(
-        () => error = 'Maksimal ${Obligation.maxItems} kewajiban',
-      );
-    }
     await st.saveObligation(o);
     if (mounted) Navigator.pop(context);
   }

@@ -79,6 +79,7 @@ flutter:
 
   assets:
     - assets/bank_rates.json
+    - assets/words.json
     - assets/google_fonts/
 
   # To add assets to your application, add an assets section, like this:

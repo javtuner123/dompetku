@@ -72,7 +72,6 @@ class Obligation {
     this.remind = true,
   });
 
-  static const maxItems = 20;
   static const maxAmount = 1000000000000;
   static const maxTenor = 600; // 50 tahun
 
@@ -207,7 +206,7 @@ class Obligation {
   }
 
   static List<Obligation> listFromJson(Object? o) => o is List
-      ? o.map(fromJson).whereType<Obligation>().take(maxItems).toList()
+      ? o.map(fromJson).whereType<Obligation>().toList()
       : const [];
 }
 

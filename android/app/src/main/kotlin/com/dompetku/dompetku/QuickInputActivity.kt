@@ -94,6 +94,25 @@ class QuickInputActivity : Activity() {
     /** Kategori buatan user: (kategori, pemasukan?). */
     private var ownCats: List<Pair<Cat, Boolean>> = emptyList()
 
+    /** Kata tambahan dari ExtraWords di Dart. */
+    private fun loadWords(raw: String?) {
+        fun lists(o: org.json.JSONObject?): Map<String, List<String>> =
+            o?.keys()?.asSequence()?.associateWith { k ->
+                val a = o.getJSONArray(k)
+                (0 until a.length()).map { a.getString(it) }
+            } ?: emptyMap()
+        try {
+            val o = org.json.JSONObject(raw ?: "{}")
+            val h = o.optJSONObject("h")
+            QuickParser.extend(lists(o.optJSONObject("e")), lists(o.optJSONObject("i")))
+            SpokenText.heard =
+                h?.keys()?.asSequence()?.associateWith { h.getString(it) } ?: emptyMap()
+        } catch (_: Exception) {
+            QuickParser.extend(emptyMap(), emptyMap())
+            SpokenText.heard = emptyMap()
+        }
+    }
+
     /** Bawaan lalu buatan user; "Lainnya" tetap paling akhir. */
     private fun catsOf(inc: Boolean): List<Cat> {
         val base = if (inc) WidgetRenderer.incomeCats else WidgetRenderer.expenseCats
@@ -114,6 +133,7 @@ class QuickInputActivity : Activity() {
         }
         accPairs = readAccounts(this)
         accounts = accPairs.map { Acc(it.first, it.second) }
+        loadWords(data.getString("words_json", null))
         QuickParser.learned = try {
             val arr = JSONArray(data.getString("learned_json", "[]") ?: "[]")
             (0 until arr.length()).map {

@@ -27,8 +27,8 @@ class LearnedScreen extends StatelessWidget {
                   ? 'Belum ada. Kalau kategori yang ditebak salah, ganti saja saat '
                       'mencatat atau lewat Riwayat. Kata itu diingat untuk '
                       'berikutnya.'
-                  : 'Diambil dari kategori yang kamu ganti. Hanya tersimpan di HP '
-                      'ini, dan terhapus saat kamu keluar dari akun.',
+                  : 'Diambil dari kategori yang kamu ganti. Ikut tersimpan di '
+                      'akunmu, jadi tetap ada setelah ganti HP.',
               style: T.body(14.5, color: C.muted),
             ),
             if (items.isNotEmpty) ...[

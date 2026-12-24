@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../data/categories.dart';
+import '../data/items.dart';
 import '../data/models.dart';
+import '../data/settings_store.dart';
 import 'quick_parser.dart';
 
 /// Satu ingatan: kata-kata dari catatan dan kategori pilihan user.
@@ -26,11 +26,8 @@ class LearnedWord {
 }
 
 /// Belajar dari koreksi kategori: catatan sederhana kata -> kategori, tanpa
-/// AI. Disimpan di HP ini saja, tidak ikut sinkron, dan hilang saat keluar akun.
+/// AI. Ikut tersimpan di akun, jadi tetap ada setelah ganti HP.
 class LearnedWords {
-  static const prefsKey = 'learned_words';
-  static const maxItems = 200;
-
   /// Urut dari yang paling lama ke yang terbaru.
   static List<LearnedWord> items = const [];
 
@@ -124,36 +121,44 @@ class LearnedWords {
     items = [for (final e in before) if (e.key != key) e];
     final base = QuickParser.parse(text);
     if (base.category == category && base.type == type) {
-      if (items.length != before.length) await _save();
+      if (items.length != before.length) await _remove([key]);
       return null;
     }
     final w = LearnedWord(key, category,
         fixType: base.type != type, strong: QuickParser.hasKeyword(key));
     items = [...items, w];
-    if (items.length > maxItems) items = items.sublist(items.length - maxItems);
-    await _save();
+    await Items.store.put(
+      Item(Item.word, key, {'c': category, 't': w.fixType}),
+      toEnd: true,
+    );
+    await SettingsStore.itemsChanged();
     return w;
   }
 
   static Future<void> forget(String key) async {
     await load();
     items = [for (final e in items) if (e.key != key) e];
-    await _save();
+    await _remove([key]);
   }
 
   static Future<void> clear() async {
+    // Termasuk ingatan ke kategori yang sudah dihapus (tidak ada di [items]).
+    final all = await Items.of(Item.word);
     items = const [];
-    await (await SharedPreferences.getInstance()).remove(prefsKey);
+    await _remove([for (final i in all) i.key]);
+  }
+
+  static Future<void> _remove(List<String> keys) async {
+    await Items.store.remove([for (final k in keys) Item.idOf(Item.word, k)]);
+    await SettingsStore.itemsChanged();
   }
 
   static Future<void> load() async {
-    final p = await SharedPreferences.getInstance();
-    await p.reload(); // pop-up widget menulis dari proses latar
-    items = decode(p.getString(prefsKey));
+    await SettingsStore.load(); // kategori buatan user harus dikenal dulu
+    items = decode([
+      for (final i in await Items.of(Item.word)) {...i.data, 'k': i.key},
+    ]);
   }
-
-  static Future<void> _save() async =>
-      (await SharedPreferences.getInstance()).setString(prefsKey, encode());
 
   /// Format yang sama dibaca pop-up widget (QuickParser.kt).
   static String encode({bool forWidget = false}) => jsonEncode([
@@ -161,24 +166,17 @@ class LearnedWords {
           {'k': e.key, 'c': e.category, 't': e.fixType, 's': e.strong, 'i': e.type == TxType.income},
       ]);
 
-  static List<LearnedWord> decode(String? raw) {
-    if (raw == null) return const [];
-    try {
-      return [
-        for (final o in jsonDecode(raw) as List)
-          if (o is Map && o['k'] is String && o['c'] is String)
-            if ((o['k'] as String).isNotEmpty &&
-                (isValidCategory(o['c'] as String, TxType.expense) ||
-                    isValidCategory(o['c'] as String, TxType.income)))
-              LearnedWord(
-                o['k'] as String,
-                o['c'] as String,
-                fixType: o['t'] == true,
-                strong: QuickParser.hasKeyword(o['k'] as String),
-              ),
+  static List<LearnedWord> decode(List<Map<String, Object?>> rows) => [
+        for (final o in rows)
+          if ((o['k'], o['c']) case (final String k, final String c)
+              when k.isNotEmpty &&
+                  (isValidCategory(c, TxType.expense) ||
+                      isValidCategory(c, TxType.income)))
+            LearnedWord(
+              k,
+              c,
+              fixType: o['t'] == true,
+              strong: QuickParser.hasKeyword(k),
+            ),
       ];
-    } catch (_) {
-      return const [];
-    }
-  }
 }

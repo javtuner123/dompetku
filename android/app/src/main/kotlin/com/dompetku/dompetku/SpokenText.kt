@@ -86,9 +86,20 @@ object SpokenText {
             (hits.any { it.into } && hits.size > 1)
     }
 
+    /** Salah dengar -> yang dimaksud, dari assets/words.json. */
+    var heard: Map<String, String> = emptyMap()
+        set(m) {
+            field = m
+            heardRe = if (m.isEmpty()) null else ci(
+                m.keys.sortedByDescending { it.length }
+                    .joinToString("|", "(?<![a-z0-9])(?:", ")(?![a-z0-9])") { Regex.escape(it) })
+        }
+    private var heardRe: Regex? = null
+
     fun normalize(raw: String): String {
         if (raw.isEmpty()) return raw
         var input = raw
+        heardRe?.let { re -> input = re.replace(input) { heard[it.value.lowercase()] ?: it.value } }
         for ((re, to) in slang) input = input.replace(re, to)
         val toks = tokRe.findAll(input).toList()
         val out = StringBuilder()

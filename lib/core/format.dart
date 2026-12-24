@@ -23,6 +23,9 @@ String rpAxis(num v) {
   return '${sign}Rp ${a.round()}';
 }
 
+/// Banyaknya sesuatu, dengan titik ribuan.
+String countLabel(int n) => _full.format(n);
+
 String pct(double v) => '${(v * 100).round()}%';
 
 String dayLabel(DateTime d) => DateFormat('EEEE, d MMM', 'id_ID').format(d);
@@ -37,6 +40,7 @@ String rangeLabel(DateTime a, DateTime b) {
   return '${a.day}–$end';
 }
 
+String fullDate(DateTime d) => DateFormat('d MMMM yyyy', 'id_ID').format(d);
 String monthShort(DateTime d) => DateFormat('MMM', 'id_ID').format(d);
 String timeLabel(DateTime d) => DateFormat('HH:mm', 'id_ID').format(d);
 

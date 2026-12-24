@@ -8,6 +8,7 @@ import 'categories.dart';
 import 'debts.dart';
 import 'models.dart';
 import 'goals.dart';
+import 'items.dart';
 import 'obligations.dart';
 
 class AppSettings {
@@ -119,8 +120,14 @@ class AppSettings {
         'salary_cuti': salaryCuti,
       };
 
+  /// Banyaknya target & cicilan yang ikut disalin ke profil akun selama server
+  /// belum punya tabelnya. Di HP sendiri tidak ada batasnya.
+  static const profileMax = 20;
+
   /// Disimpan di user_metadata Supabase agar ikut pindah HP.
-  Map<String, Object> toProfile() => {
+  /// [listsInCloud]: daftarnya sudah punya tabel sendiri, jadi salinan di
+  /// profil dikosongkan.
+  Map<String, Object> toProfile({bool listsInCloud = false}) => {
         'name': name,
         'monthly_budget': monthlyBudget,
         'reminder_hour': reminderHour,
@@ -128,10 +135,18 @@ class AppSettings {
         'reminder_on': reminderOn,
         'emergency_fund': emergencyFund,
         'widget_privacy': widgetPrivacy,
-        'goals': [for (final g in goals) g.toJson()],
-        'obligations': [for (final o in obligations) o.toJson()],
+        'goals': [
+          if (!listsInCloud)
+            for (final g in goals.take(profileMax)) g.toJson(),
+        ],
+        'obligations': [
+          if (!listsInCloud)
+            for (final o in obligations.take(profileMax)) o.toJson(),
+        ],
         'debts': [for (final d in debts) d.toJson()],
-        'categories': Categories.toJson(categories),
+        'categories': listsInCloud
+            ? const <Object>[]
+            : Categories.toJson(categories.take(profileMax * 2).toList()),
         ..._salaryMap.map((k, v) => MapEntry(k, v ?? '')),
       };
 
@@ -147,14 +162,10 @@ class AppSettings {
       reminderOn: b('reminder_on', base.reminderOn),
       emergencyFund: i('emergency_fund', base.emergencyFund).clamp(0, 1000000000000),
       widgetPrivacy: b('widget_privacy', base.widgetPrivacy),
-      goals: m.containsKey('goals') ? Goal.listFromJson(m['goals']) : base.goals,
-      obligations: m.containsKey('obligations')
-          ? Obligation.listFromJson(m['obligations'])
-          : base.obligations,
+      goals: base.goals,
+      obligations: base.obligations,
       debts: m.containsKey('debts') ? Debt.listFromJson(m['debts']) : base.debts,
-      categories: m.containsKey('categories')
-          ? Categories.fromJson(m['categories'])
-          : base.categories,
+      categories: base.categories,
       salaryAuto: b('salary_auto', base.salaryAuto),
       salaryAmount: i('salary_amount', base.salaryAmount).clamp(0, 1000000000000),
       salaryDay: i('salary_day', base.salaryDay).clamp(1, 31),
@@ -182,6 +193,10 @@ class SettingsStore {
 
   static Future<AppSettings> load() async {
     final p = await _prefs();
+    await Items.migrate(p);
+    final items = await Items.store.all();
+    List<Map<String, Object?>> data(String kind) =>
+        [for (final i in items) if (i.kind == kind) i.data];
     return AppSettings(
       name: p.getString('name') ?? '',
       monthlyBudget: p.getInt('monthlyBudget') ?? 0,
@@ -190,10 +205,10 @@ class SettingsStore {
       reminderOn: p.getBool('reminderOn') ?? true,
       emergencyFund: p.getInt('emergencyFund') ?? 0,
       widgetPrivacy: p.getBool('widgetPrivacy') ?? false,
-      goals: _goals(p.getString('goals')),
-      obligations: _obligations(p.getString('obligations')),
+      goals: Goal.listFromJson(data(Item.goal)),
+      obligations: Obligation.listFromJson(data(Item.obligation)),
       debts: _debts(p.getString('debts')),
-      categories: Categories.custom = _categories(p.getString('categories')),
+      categories: Categories.custom = Categories.fromJson(data(Item.category)),
       salaryAuto: p.getBool('salaryAuto') ?? false,
       salaryAmount: p.getInt('salaryAmount') ?? 0,
       salaryDay: p.getInt('salaryDay') ?? 25,
@@ -205,24 +220,6 @@ class SettingsStore {
     );
   }
 
-  static List<Obligation> _obligations(String? raw) {
-    if (raw == null) return const [];
-    try {
-      return Obligation.listFromJson(jsonDecode(raw));
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  static List<Category> _categories(String? raw) {
-    if (raw == null) return const [];
-    try {
-      return Categories.fromJson(jsonDecode(raw));
-    } catch (_) {
-      return const [];
-    }
-  }
-
   static List<Debt> _debts(String? raw) {
     if (raw == null) return const [];
     try {
@@ -232,15 +229,9 @@ class SettingsStore {
     }
   }
 
-  static List<Goal> _goals(String? raw) {
-    if (raw == null) return const [];
-    try {
-      return Goal.listFromJson(jsonDecode(raw));
-    } catch (_) {
-      return const [];
-    }
-  }
-
+  /// Target, cicilan, dan kategori tidak ikut disimpan di sini: diubah satu
+  /// per satu lewat [Items], supaya pengaturan yang sudah basi tidak menimpa
+  /// perubahan dari widget atau HP lain.
   static Future<void> save(AppSettings s, {bool markDirty = true}) async {
     final p = await _prefs();
     await p.setString('name', s.name);
@@ -250,12 +241,7 @@ class SettingsStore {
     await p.setBool('reminderOn', s.reminderOn);
     await p.setInt('emergencyFund', s.emergencyFund);
     await p.setBool('widgetPrivacy', s.widgetPrivacy);
-    await p.setString('goals', jsonEncode([for (final g in s.goals) g.toJson()]));
-    await p.setString(
-        'obligations', jsonEncode([for (final o in s.obligations) o.toJson()]));
     await p.setString('debts', jsonEncode([for (final d in s.debts) d.toJson()]));
-    Categories.custom = s.categories;
-    await p.setString('categories', jsonEncode(Categories.toJson(s.categories)));
     await p.setBool('salaryAuto', s.salaryAuto);
     await p.setInt('salaryAmount', s.salaryAmount);
     await p.setInt('salaryDay', s.salaryDay);
@@ -384,6 +370,15 @@ class SettingsStore {
   static Future<void> setLastSyncAt(DateTime t) async =>
       (await _prefs()).setInt('last_sync_at', t.millisecondsSinceEpoch);
 
+  /// Terakhir kali cadangan disimpan ke file dari HP ini.
+  static Future<DateTime?> lastBackup() async {
+    final v = (await _prefs()).getInt('last_backup');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  static Future<void> setLastBackup(DateTime t) async =>
+      (await _prefs()).setInt('last_backup', t.millisecondsSinceEpoch);
+
   static Future<String?> defaultAccount() async =>
       (await _prefs()).getString('default_account');
   static Future<void> setDefaultAccount(String? id) async {
@@ -416,6 +411,27 @@ class SettingsStore {
       (await _prefs()).getBool('debts_cloud');
   static Future<void> setDebtsInCloud(bool v) async =>
       (await _prefs()).setBool('debts_cloud', v);
+
+  /// Server punya tabel fleksibel (user_items)? null = belum pernah dicek.
+  static Future<bool?> itemsInCloud() async =>
+      (await _prefs()).getBool('items_cloud');
+  static Future<void> setItemsInCloud(bool v) async {
+    final p = await _prefs();
+    if (p.getBool('items_cloud') == v) return;
+    await p.setBool('items_cloud', v);
+    if (v) await p.setBool('profile_dirty', true); // kosongkan salinannya
+  }
+
+  /// Selama server belum punya tabelnya, perubahan dikirim lewat profil akun.
+  static Future<void> itemsChanged() async {
+    final p = await _prefs();
+    if (p.getBool('items_cloud') != true) await p.setBool('profile_dirty', true);
+  }
+
+  static Future<String?> lastPullItems() async =>
+      (await _prefs()).getString('last_pull_items');
+  static Future<void> setLastPullItems(String t) async =>
+      (await _prefs()).setString('last_pull_items', t);
 
   static Future<String?> lastPullDebts() async =>
       (await _prefs()).getString('last_pull_debt');
@@ -456,6 +472,7 @@ class SettingsStore {
     await p.remove('last_pull_acc');
     await p.remove('last_pull_tr');
     await p.remove('last_pull_debt');
+    await p.remove('last_pull_items');
   }
 
   static Future<void> setLastPull(DateTime t) async =>
@@ -473,7 +490,7 @@ class SettingsStore {
       'salaryStart', 'salaryLast', 'salaryCuti',
       'sb_refresh', 'sb_email', 'owner_uid', 'sb_last_pull', 'last_sync_at',
       'last_reconcile', 'last_pull_acc', 'last_pull_tr', 'transfers_local', 'last_pull_debt', 'debts_cloud', 'server_outdated', 'default_account',
-      'w_last_tx', 'w_last_tx_at', 'learned_words',
+      'w_last_tx', 'w_last_tx_at', 'learned_words', 'items_cloud', 'last_pull_items', 'last_backup',
     ]) {
       await p.remove(k);
     }

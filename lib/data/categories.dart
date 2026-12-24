@@ -6,7 +6,6 @@ import 'models.dart';
 /// Kunci kategori buatan user memuat jenis dan namanya ("ue_makanan_kucing"),
 /// jadi transaksinya tetap terbaca di HP yang belum punya daftarnya.
 class Categories {
-  static const maxCustom = 30;
   static const maxName = 24;
   static const _out = 'ue_', _in = 'ui_';
 

@@ -4,6 +4,7 @@ import 'friends_ui.dart';
 import 'learned_screen.dart';
 import 'obligations_ui.dart';
 import 'accounts.dart';
+import 'backup_screen.dart';
 import 'categories_ui.dart';
 import 'salary_settings.dart';
 import 'theme_screen.dart';
@@ -204,9 +205,14 @@ class SettingsScreen extends StatelessWidget {
 
             const SectionTitle('Aplikasi'),
             const UpdateCard(),
-            const Bento(
-              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: VersionRow(),
+            Bento(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Column(children: [
+                _row(Icons.save_rounded, 'Cadangan data', '',
+                    () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const BackupScreen()))),
+                const VersionRow(),
+              ]),
             ),
           ],
         ),

@@ -1,3 +1,4 @@
+import 'package:dompetku/data/items.dart';
 import 'package:dompetku/data/models.dart';
 import 'package:dompetku/data/settings_store.dart';
 import 'package:dompetku/services/learned_words.dart';
@@ -5,11 +6,14 @@ import 'package:dompetku/services/quick_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'memory_items.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     LearnedWords.items = const [];
+    Items.store = MemoryItems();
   });
 
   String cat(String s) => QuickParser.parse(s).category;
@@ -60,7 +64,7 @@ void main() {
     expect(LearnedWords.items.map((e) => e.key), ['mbokjum']);
   });
 
-  test('tersimpan, bisa dilupakan, dan hilang saat keluar akun', () async {
+  test('tersimpan dan bisa dilupakan', () async {
     await teach('Mbokjum', 'makan');
     await teach('Mall', 'belanja');
     LearnedWords.items = const [];
@@ -68,22 +72,20 @@ void main() {
     expect(LearnedWords.items.length, 2);
     await LearnedWords.forget('mall');
     expect(LearnedWords.items.single.key, 'mbokjum');
-    await SettingsStore.wipeUserData();
+    await LearnedWords.clear();
     await LearnedWords.load();
     expect(LearnedWords.items, isEmpty);
+    expect(await SettingsStore.profileDirty(), true);
   });
 
-  test('data rusak diabaikan, jumlah dibatasi', () async {
-    expect(LearnedWords.decode('{rusak'), isEmpty);
-    expect(LearnedWords.decode('[{"k":"x","c":"tidakada"}]'), isEmpty);
-    LearnedWords.items = [
-      for (var i = 0; i < LearnedWords.maxItems; i++)
-        LearnedWord('kata${String.fromCharCode(97 + i % 26)}$i', 'makan'),
-    ];
-    SharedPreferences.setMockInitialValues(
-        {LearnedWords.prefsKey: LearnedWords.encode()});
+  test('data rusak diabaikan, jumlah tidak dibatasi', () async {
+    expect(LearnedWords.decode([{'k': 5}, {'k': 'x', 'c': 'tidakada'}]), isEmpty);
+    for (var i = 0; i < 300; i++) {
+      final k = 'kata${String.fromCharCodes([97 + i ~/ 26, 97 + i % 26])}';
+      await Items.store.put(Item(Item.word, k, {'c': 'makan', 't': false}));
+    }
     await teach('Mbokjum', 'makan');
-    expect(LearnedWords.items.length, LearnedWords.maxItems);
+    expect(LearnedWords.items.length, 301);
     expect(LearnedWords.items.last.key, 'mbokjum');
   });
 }

@@ -25,7 +25,6 @@ class Goal {
     this.deadline,
   });
 
-  static const maxGoals = 20;
   static const maxAmount = 1000000000000;
 
   Goal copyWith({
@@ -76,7 +75,7 @@ class Goal {
   }
 
   static List<Goal> listFromJson(Object? o) => o is List
-      ? o.map(fromJson).whereType<Goal>().take(maxGoals).toList()
+      ? o.map(fromJson).whereType<Goal>().toList()
       : const [];
 }
 

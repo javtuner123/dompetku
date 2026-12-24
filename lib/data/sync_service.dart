@@ -7,6 +7,7 @@ import '../core/env.dart';
 import 'db.dart';
 import 'models.dart';
 import 'debts.dart';
+import 'items.dart';
 import 'settings_store.dart';
 import 'transfers.dart';
 
@@ -219,6 +220,10 @@ class SyncService {
     final meta = u.userMetadata ?? const {};
     final settings = AppSettings.fromProfile(meta, await SettingsStore.load());
     await SettingsStore.save(settings, markDirty: false);
+    // Salinan lama di profil; begitu server punya tabelnya, ini kosong.
+    await Items.store.importOld(
+      Items.fromLists(meta['goals'], meta['obligations'], meta['categories']),
+    );
     if (meta['onboarded'] == true) await SettingsStore.setOnboarded();
   }
 
@@ -433,7 +438,8 @@ class SyncService {
   }
 
   static String pageAfter(String at, String id) =>
-      'synced_at.gt."$at",and(synced_at.eq."$at",id.gt.$id)';
+      'synced_at.gt."$at",and(synced_at.eq."$at",'
+      'id.gt."${id.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}")';
 
   /// Cocokkan daftar id dengan server: buang yang sudah dihapus di sana, dan
   /// ambil lagi ([merge]) yang ternyata belum ada di HP ini.
@@ -557,6 +563,43 @@ class SyncService {
     }
   }
 
+  /// Sinkron target, cicilan, kategori, dan kata yang diingat. Tarik dulu baru
+  /// kirim, seperti utang piutang.
+  static Future<void> _syncItems(SupabaseClient c, String userId) async {
+    await SettingsStore.load(); // pindahkan dulu dari penyimpanan lama
+    try {
+      await _pull(
+        c,
+        'user_items',
+        since: await SettingsStore.lastPullItems(),
+        merge: (rows) => LocalDb.instance.mergeRemoteItems(
+          rows.map((r) => Item.rowFromRemote(r)).toList(),
+        ),
+        done: SettingsStore.setLastPullItems,
+      );
+      final pending = [
+        for (final r in await LocalDb.instance.unsyncedItems())
+          if (Item.valid(
+            r['id'] as String,
+            r['kind'] as String,
+            r['data'] as String,
+          ))
+            r,
+      ];
+      for (var i = 0; i < pending.length; i += 500) {
+        final chunk = pending.skip(i).take(500).toList();
+        await c.from('user_items').upsert([
+          for (final r in chunk) {...Item.rowToRemote(r), 'user_id': userId},
+        ]);
+        await LocalDb.instance.markItemsSynced(chunk);
+      }
+      await SettingsStore.setItemsInCloud(true);
+    } on PostgrestException catch (e) {
+      debugPrint('sinkron items: ${e.code} ${e.message}');
+      if (_isMissingSchema(e)) await SettingsStore.setItemsInCloud(false);
+    }
+  }
+
   /// Sinkron riwayat pindah saldo. Bila tabelnya belum ada di server,
   /// catatannya tetap di HP dan dikirim begitu schema.sql dijalankan ulang.
   static Future<void> _syncTransfers(SupabaseClient c, String userId) async {
@@ -602,6 +645,7 @@ class SyncService {
 
       // 0) Utang piutang (sebelum profil: salinan lamanya ada di sana)
       await _syncDebts(c, userId);
+      await _syncItems(c, userId);
 
       // 0a) Profil (budget, nama, dll.)
       if (await SettingsStore.profileDirty()) {
@@ -609,7 +653,9 @@ class SyncService {
         await c.auth.updateUser(
           UserAttributes(
             data: {
-              ...s.toProfile(),
+              ...s.toProfile(
+                listsInCloud: await SettingsStore.itemsInCloud() == true,
+              ),
               'onboarded': await SettingsStore.isOnboarded(),
             },
           ),

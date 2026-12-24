@@ -1,0 +1,28 @@
+{
+  "petunjuk": [
+    "Tambah kata di sini, lalu simpan (Commit changes) di branch main.",
+    "Aplikasi mengambilnya sendiri paling lama seminggu sekali, tanpa update aplikasi.",
+    "pengeluaran / pemasukan: tulis kata di kategorinya, misalnya \"Makan\": [\"seblak\", \"mie gacoan\"]",
+    "salah_dengar: kiri = yang tertulis, kanan = yang dimaksud, misalnya \"gojeg\": \"gojek\"",
+    "Huruf kecil semua, minimal 3 huruf, tanpa nama orang atau data pribadi: file ini bisa dibaca siapa saja."
+  ],
+  "pengeluaran": {
+    "Makan": [],
+    "Kopi & Jajan": [],
+    "Transport": [],
+    "Belanja": [],
+    "Tagihan": [],
+    "Hiburan": [],
+    "Kesehatan": [],
+    "Pendidikan": [],
+    "Keluarga": []
+  },
+  "pemasukan": {
+    "Gaji": [],
+    "Freelance": [],
+    "Bonus": [],
+    "Hasil Investasi": [],
+    "Lainnya": []
+  },
+  "salah_dengar": {}
+}

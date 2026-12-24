@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dompetku/core/theme.dart';
 import 'package:dompetku/data/categories.dart';
+import 'package:dompetku/data/items.dart';
 import 'package:dompetku/data/models.dart';
 import 'package:dompetku/data/settings_store.dart';
 import 'package:dompetku/data/sync_service.dart';
@@ -17,6 +18,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'memory_items.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -25,6 +28,7 @@ void main() {
   });
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    Items.store = MemoryItems();
     Categories.custom = const [];
     LearnedWords.items = [];
   });
@@ -64,15 +68,17 @@ void main() {
 
   test('tersimpan dan ikut profil akun', () async {
     final c = add('Laundry');
-    await SettingsStore.save(AppSettings(categories: Categories.custom));
+    await Items.store.put(Item(Item.category, c.key, Categories.toJson([c]).first));
     Categories.custom = const [];
     final s = await SettingsStore.load();
     expect(s.categories.single.name, 'Laundry');
     expect(Categories.custom.single.key, c.key);
     final json = jsonDecode(jsonEncode(s.toProfile())) as Map<String, dynamic>;
-    expect(AppSettings.fromProfile(json, const AppSettings()).categories.single.iconKey, 'pet');
-    await SettingsStore.wipeUserData();
+    // Masuk di HP baru saat server belum punya tabelnya: ambil dari profil.
+    Items.store = MemoryItems();
     expect((await SettingsStore.load()).categories, isEmpty);
+    await Items.store.importOld(Items.fromLists(null, null, json['categories']));
+    expect((await SettingsStore.load()).categories.single.iconKey, 'pet');
   });
 
   test('data rusak dibuang, bukan membuat aplikasi gagal', () {
@@ -103,7 +109,8 @@ void main() {
   test('batas halaman sinkron memakai waktu dan id', () {
     expect(SyncService.pageAfter('2026-12-23T10:00:00+00:00', 'abc'),
         'synced_at.gt."2026-12-23T10:00:00+00:00",'
-        'and(synced_at.eq."2026-12-23T10:00:00+00:00",id.gt.abc)');
+        'and(synced_at.eq."2026-12-23T10:00:00+00:00",id.gt."abc")');
+    expect(SyncService.pageAfter('t', r'kata:a "b\c'), endsWith(r'id.gt."kata:a \"b\\c")'));
   });
 
   Future<void> show(WidgetTester t, Widget w, [AppState? st]) => t.pumpWidget(

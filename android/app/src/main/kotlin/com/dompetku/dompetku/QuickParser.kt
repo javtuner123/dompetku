@@ -68,6 +68,22 @@ object QuickParser {
         "masuk_lain" to listOf("refund", "cashback", "jual", "jualan", "penjualan", "pemasukan", "kembalian", "pinjaman masuk", "warisan", "hasil jual", "kiriman", "transferan", "sisa uang", "uang kembali", "balikan uang", "refund shopee", "uang sewa", "hasil sewa", "hasil panen", "hasil dagang", "omzet", "omset", "bansos", "blt", "beasiswa", "uang saku dari", "klaim asuransi", "jual motor", "jual hp", "jual barang"),
     )
 
+    /** Kamus yang dipakai: bawaan ditambah kata dari assets/words.json. */
+    private var exp1 = expenseKeywords
+    private var inc1 = incomeKeywords
+
+    /** Tambahkan kata. Yang sudah ada di kategori lain dipindahkan. */
+    fun extend(expense: Map<String, List<String>>, income: Map<String, List<String>>) {
+        val moved = (expense.values + income.values).flatten().toSet()
+        fun join(base: Map<String, List<String>>, more: Map<String, List<String>>) =
+            if (moved.isEmpty()) base
+            else (base.keys + more.keys).associateWith { k ->
+                (base[k] ?: emptyList()).filter { it !in moved } + (more[k] ?: emptyList())
+            }
+        exp1 = join(expenseKeywords, expense)
+        inc1 = join(incomeKeywords, income)
+    }
+
     /** Kata kerja memberi/membayar -> pengeluaran; nilai = kategori cadangan. */
     val expenseVerbs: Map<String, String> = linkedMapOf(
         "kasih" to "keluarga",
@@ -131,7 +147,7 @@ object QuickParser {
     private val tail = Regex("""(?:\s+(?:dong|ya|deh|nih|sih|aja|pakai|pake|via|dari|lewat|ke|di|sebesar|seharga|senilai|harganya|totalnya))+$""", RegexOption.IGNORE_CASE)
 
     fun isKeyword(w: String) =
-        expenseKeywords.values.any { w in it } || incomeKeywords.values.any { w in it }
+        exp1.values.any { w in it } || inc1.values.any { w in it }
 
     /** "ibu transfer 200 ribu", "uang jajan dari ibu": uangnya datang ke kita. */
     private fun isIncoming(lower: String, paying: Boolean, thing: Boolean): Boolean {
@@ -144,7 +160,7 @@ object QuickParser {
             val name = known || who.all { it.length > 2 && it !in notNames && !isKeyword(it) }
             if (name && !toOther.containsMatchIn(rest) && next !in people) {
                 if (m.groupValues[2] != "bayar") return true
-                if (known && match(rest, expenseKeywords) == null) return true
+                if (known && match(rest, exp1) == null) return true
             }
         }
         if (paying) return false
@@ -251,20 +267,20 @@ object QuickParser {
         var detected = false
         if (lower.startsWith("+")) { income = true; detected = true }
         else if (lower.startsWith("-")) { income = false; detected = true }
-        var inc = match(lower, incomeKeywords)
-        var exp = match(lower, expenseKeywords)
+        var inc = match(lower, inc1)
+        var exp = match(lower, exp1)
         // "makan" di "makan gacoan" terlalu umum untuk mengalahkan koreksi.
         val specific = lower.replace(plainVerb, " ")
         val own = findLearned(lower,
-            (inc != null && match(specific, incomeKeywords) != null) ||
-                (exp != null && match(specific, expenseKeywords) != null))
+            (inc != null && match(specific, inc1) != null) ||
+                (exp != null && match(specific, exp1) != null))
         if (own != null) {
             val hit = own.category to (exp?.second ?: inc?.second ?: 0)
             if (own.income) inc = hit else exp = hit
         }
         if (inc == null && exp == null) {
-            exp = loose(lower, expenseKeywords)
-            if (exp == null) inc = loose(lower, incomeKeywords)
+            exp = loose(lower, exp1)
+            if (exp == null) inc = loose(lower, inc1)
         }
         val ev = match(lower, expenseVerbs.keys.associateWith { listOf(it) })
         val iv = match(lower, mapOf("v" to incomeVerbs))

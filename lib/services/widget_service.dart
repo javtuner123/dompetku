@@ -1,4 +1,5 @@
 import 'holiday_service.dart';
+import 'extra_words.dart';
 import 'learned_words.dart';
 import 'bank_auto_service.dart';
 import 'obligation_service.dart';
@@ -100,6 +101,7 @@ class WidgetService {
               {'k': c.key, 'n': c.name, 'i': t == TxType.income},
       ]),
       'learned_json': LearnedWords.encode(forWidget: true),
+      'words_json': ExtraWords.current.encode(),
       'default_account': accounts.any((a) => a.id == defAcc)
           ? defAcc!
           : (accounts.isEmpty ? '' : accounts.first.id),
@@ -199,6 +201,7 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   await SettingsStore.load(); // kategori buatan user
+  await ExtraWords.load();
   final now = DateTime.now();
 
   switch (uri.host) {
@@ -277,6 +280,7 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
 
     case 'daily': // WorkManager, sekali sehari: gaji otomatis
       await HolidayService.refreshIfStale();
+      await ExtraWords.refreshIfStale();
       final user = await SettingsStore.syncEmail() ?? 'local';
       await SalaryService.runDue(userKey: user, now: now);
       await BankAutoService.runDue(userKey: user, now: now);

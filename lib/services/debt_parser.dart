@@ -148,7 +148,7 @@ class DebtParser {
 
   /// Kata kategori ("makan", "bensin", ...) bukan bagian nama.
   static final Set<String> _things = {
-    for (final m in [QuickParser.expenseKeywords, QuickParser.incomeKeywords])
+    for (final m in [QuickParser.expenseWords, QuickParser.incomeWords])
       for (final l in m.values)
         for (final k in l)
           if (!k.contains(' ')) k,

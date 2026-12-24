@@ -1,7 +1,11 @@
+import 'dart:math';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'backup.dart';
 import 'debts.dart';
+import 'items.dart';
 import 'models.dart';
 import 'transfers.dart';
 
@@ -18,7 +22,7 @@ class LocalDb {
     final dir = await getDatabasesPath();
     return openDatabase(
       p.join(dir, 'dompetku.db'),
-      version: 5,
+      version: 6,
       onConfigure: (db) async {
         // WAL: aman dibaca/ditulis dari app & isolate widget bersamaan.
         await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -43,6 +47,7 @@ class LocalDb {
         await _createAccounts(db);
         await _createTransfers(db);
         await _createDebts(db);
+        await _createItems(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) {
@@ -59,6 +64,7 @@ class LocalDb {
         }
         if (from < 4) await _createTransfers(db);
         if (from < 5) await _createDebts(db);
+        if (from < 6) await _createItems(db);
       },
     );
   }
@@ -103,6 +109,90 @@ class LocalDb {
           deleted INTEGER NOT NULL DEFAULT 0,
           synced INTEGER NOT NULL DEFAULT 0
         )''');
+
+  static Future<void> _createItems(Database db) => db.execute('''
+        CREATE TABLE IF NOT EXISTS items(
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          data TEXT NOT NULL,
+          sort INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL,
+          deleted INTEGER NOT NULL DEFAULT 0,
+          synced INTEGER NOT NULL DEFAULT 0
+        )''');
+
+  // ---------- Target, cicilan, kategori, kata yang diingat ----------
+
+  Future<List<Item>> items() async => [
+    for (final r in await (await db).query(
+      'items',
+      where: 'deleted = 0',
+      orderBy: 'sort, id',
+    ))
+      Item.fromDb(r),
+  ];
+
+  Future<void> putItem(Item item, {bool toEnd = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await (await db).transaction((t) async {
+      final old = (await t.query(
+        'items',
+        where: 'id = ?',
+        whereArgs: [item.id],
+      )).firstOrNull;
+      final keep = old != null && !toEnd && old['deleted'] == 0;
+      final row = Item(
+        item.kind,
+        item.key,
+        item.data,
+        sort: keep ? old['sort'] as int : now,
+      ).toDb(DateTime.fromMillisecondsSinceEpoch(_after(old, now)));
+      await t.insert('items', row, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  /// Waktu ubah yang pasti lebih baru dari isinya sekarang, walau jam HP lain
+  /// yang terakhir mengubahnya lebih cepat.
+  static int _after(Map<String, Object?>? old, int now) =>
+      max(now, ((old?['updated_at'] as int?) ?? 0) + 1);
+
+  Future<void> removeItems(Iterable<String> ids) async {
+    final batch = (await db).batch();
+    for (final id in ids) {
+      batch.rawUpdate(
+        'UPDATE items SET deleted = 1, synced = 0, '
+        'updated_at = MAX(?, updated_at + 1) WHERE id = ? AND deleted = 0',
+        [DateTime.now().millisecondsSinceEpoch, id],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Data dari penyimpanan lama: waktunya dibuat paling tua, supaya perubahan
+  /// dari HP lain selalu menang. Yang sudah ada atau dihapus tidak disentuh.
+  Future<void> importItems(List<Item> old) async {
+    if (old.isEmpty) return;
+    final batch = (await db).batch();
+    for (final i in old) {
+      batch.insert(
+        'items',
+        i.toDb(DateTime.fromMillisecondsSinceEpoch(1)),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Map<String, Object?>>> unsyncedItems() async =>
+      (await db).query('items', where: 'synced = 0');
+
+  Future<void> markItemsSynced(List<Map<String, Object?>> rows) => _markSynced(
+    'items',
+    [for (final r in rows) (r['id'] as String, r['updated_at'] as int)],
+  );
+
+  Future<void> mergeRemoteItems(List<Map<String, Object?>> remote) =>
+      _merge('items', remote);
 
   // ---------- Utang & piutang ----------
 
@@ -431,6 +521,77 @@ class LocalDb {
     return rows.map(Txn.fromDb).toList();
   }
 
+  // ---------- Cadangan ----------
+
+  /// Isi tabel apa adanya, termasuk penanda yang sudah dihapus: tanpa itu,
+  /// bunga atau cicilan otomatis yang dihapus user akan dicatat lagi.
+  /// Satu transaksi, supaya saldo dan riwayatnya dari saat yang sama.
+  Future<Map<String, List<Map<String, Object?>>>> dump(List<String> tables) async =>
+      (await db).transaction((t) async => {
+        for (final name in tables)
+          name: [for (final r in await t.query(name)) Map.of(r)],
+      });
+
+  static Future<Map<String, bool>> _deletedById(
+    DatabaseExecutor t,
+    String table,
+  ) async => {
+    for (final r in await t.query(table, columns: ['id', 'deleted']))
+      r['id'] as String: r['deleted'] == 1,
+  };
+
+  /// Pindah saldo yang dibatalkan tidak dihidupkan lagi: saldonya sudah
+  /// dikembalikan, jadi catatannya tidak boleh muncul sendiri.
+  static bool _canUndelete(String table) => table != 'transfers';
+
+  Future<RestorePlan> planRestore(Backup b) async {
+    final d = await db;
+    final missing = <String, int>{};
+    var removed = 0;
+    for (final name in Backup.tables) {
+      final have = await _deletedById(d, name);
+      for (final r in b.rows[name]!) {
+        if (r['deleted'] == 1) continue;
+        final gone = have[r['id']];
+        if (gone == null) {
+          missing[name] = (missing[name] ?? 0) + 1;
+        } else if (gone && _canUndelete(name)) {
+          removed++;
+        }
+      }
+    }
+    return RestorePlan(missing, removed);
+  }
+
+  /// Tambahkan baris yang belum ada; semuanya atau tidak sama sekali.
+  /// Kembalikan banyaknya baris aktif yang muncul.
+  Future<int> restore(Backup b, {required bool undelete}) async =>
+      (await db).transaction((t) async {
+        var n = 0;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (final name in Backup.tables) {
+          final have = await _deletedById(t, name);
+          final batch = t.batch();
+          for (final r in b.rows[name]!) {
+            final gone = have[r['id']];
+            if (gone == null) {
+              batch.insert(name, r);
+              if (r['deleted'] == 0) n++;
+            } else if (undelete && gone && r['deleted'] == 0 && _canUndelete(name)) {
+              // Isi terakhir sebelum dihapus lebih baru daripada cadangan.
+              batch.rawUpdate(
+                'UPDATE $name SET deleted = 0, synced = 0, '
+                'updated_at = MAX(?, updated_at + 1) WHERE id = ?',
+                [now, r['id']],
+              );
+              n++;
+            }
+          }
+          await batch.commit(noResult: true);
+        }
+        return n;
+      });
+
   /// Hapus semua data lokal (dipakai saat logout / ganti akun).
   Future<void> wipe() async {
     final d = await db;
@@ -438,14 +599,16 @@ class LocalDb {
     await d.delete('accounts');
     await d.delete('transfers');
     await d.delete('debts');
+    await d.delete('items');
   }
 
-  /// [debts]: ikut hitung utang piutang (hanya bila server punya tabelnya).
-  Future<int> pendingCount({bool debts = false}) async {
+  /// [debts], [items]: ikut dihitung hanya bila server punya tabelnya.
+  Future<int> pendingCount({bool debts = false, bool items = false}) async {
     final r = await (await db).rawQuery(
       'SELECT (SELECT COUNT(*) FROM transactions WHERE synced = 0) + '
       '(SELECT COUNT(*) FROM accounts WHERE synced = 0)'
-      '${debts ? ' + (SELECT COUNT(*) FROM debts WHERE synced = 0)' : ''} AS n',
+      '${debts ? ' + (SELECT COUNT(*) FROM debts WHERE synced = 0)' : ''}'
+      '${items ? ' + (SELECT COUNT(*) FROM items WHERE synced = 0)' : ''} AS n',
     );
     return (r.first['n'] as int?) ?? 0;
   }
@@ -456,6 +619,7 @@ class LocalDb {
     await d.update('accounts', {'synced': 0});
     await d.update('transfers', {'synced': 0});
     await d.update('debts', {'synced': 0});
+    await d.update('items', {'synced': 0});
   }
 
   Future<void> markSynced(List<Txn> sent) => _markSynced(

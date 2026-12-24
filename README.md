@@ -12,6 +12,7 @@ Pencatat & auditor keuangan harian. Dibuat dengan Flutter, gaya visual **Neo-Ben
 | **Analisis bulanan** | Grafik batang pemasukan vs pengeluaran 6 bulan, grafik laju pemasukan vs pengeluaran kumulatif dengan area selisih (gap) & jalur budget, donat kategori + perubahan dibanding bulan lalu. |
 | **Saran sisa uang** | Batas aman per hari, proyeksi akhir bulan, kategori yang melonjak, "bocor halus" (transaksi kecil), pola weekend, dan alokasi sisa uang (dana darurat dulu, lalu tabungan tujuan / jangka panjang / self-reward). Plus skor dompet 0–100. |
 | **Reminder harian** | Notifikasi "audit harian" di jam pilihanmu (default 21:00). |
+| **Cadangan data** | Pengaturan → Cadangan data: semua catatan ke satu file JSON, dan bisa dipulihkan (juga ke akun lain). Tabungan bersama tidak ikut. |
 | **Offline-first + sync cloud** | Data disimpan di SQLite di HP (instan, jalan tanpa internet), lalu disinkronkan ke Supabase. |
 
 ## Rekomendasi database: **Supabase (Postgres)** + SQLite lokal
@@ -70,6 +71,24 @@ flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-
 ```
 
 > Untuk rilis ke Play Store, buat keystore sendiri dan ganti `signingConfig` di `android/app/build.gradle.kts`. Saat ini rilis masih ditandatangani dengan debug key.
+
+## Menambah kata tanpa update aplikasi
+
+Kalau ada kata yang belum dikenali saat mencatat, tambahkan di [`assets/words.json`](assets/words.json) langsung dari GitHub (ikon pensil), lalu **Commit changes** ke `main`:
+
+```json
+"pengeluaran": {
+  "Makan": ["seblak", "warung bu tejo"]
+},
+"salah_dengar": {
+  "gojeg": "gojek"
+}
+```
+
+- Aplikasi mengambilnya sendiri paling lama seminggu sekali. Mau langsung: **Pengaturan → Cek update**.
+- Nama kategori ditulis persis seperti di aplikasi. Kata yang salah tulis dilewati, file yang rusak diabaikan.
+- Mengubah file ini (juga `assets/bank_rates.json`, `supabase/`, dan `.md`) tidak membuat rilis baru.
+- File ini bisa dibaca siapa saja, jadi jangan menulis nama orang atau data pribadi.
 
 ## Sinkronisasi
 

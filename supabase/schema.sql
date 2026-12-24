@@ -161,6 +161,39 @@ create policy "own rows" on public.debts
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- Tabel fleksibel: target, cicilan, kategori buatan sendiri, kata yang diingat.
+-- Isinya JSON, jadi jenis data baru di aplikasi tidak perlu mengubah server.
+create table if not exists public.user_items (
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id           text not null check (char_length(id) between 3 and 200), -- 'jenis:kunci'
+  kind         text not null check (kind ~ '^[a-z_]{1,24}$'),
+  data         jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(data) = 'object' and pg_column_size(data) <= 16384),
+  sort         bigint not null default 0,
+  updated_at   timestamptz not null,
+  deleted      boolean not null default false,
+  synced_at    timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create index if not exists user_items_synced_idx on public.user_items (user_id, synced_at);
+
+drop trigger if exists trg_touch_synced_at on public.user_items;
+create trigger trg_touch_synced_at
+  before insert or update on public.user_items
+  for each row execute function public.touch_synced_at();
+
+alter table public.user_items enable row level security;
+alter table public.user_items force row level security;
+revoke all on public.user_items from anon;
+grant select, insert, update, delete on public.user_items to authenticated;
+
+drop policy if exists "own rows" on public.user_items;
+create policy "own rows" on public.user_items
+  for all
+  to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- View bantu untuk analisis di dashboard Supabase / tools BI
 -- set search_path agar fungsi trigger tidak bisa dibajak lewat schema lain
 alter function public.touch_synced_at() set search_path = '';

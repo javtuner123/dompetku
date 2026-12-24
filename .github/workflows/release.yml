@@ -10,6 +10,13 @@ name: Rilis APK
 on:
   push:
     branches: [main]
+    # Diunduh sendiri oleh aplikasi, atau tidak ikut di dalam APK: mengubah
+    # file ini saja tidak perlu rilis baru.
+    paths-ignore:
+      - assets/words.json
+      - assets/bank_rates.json
+      - supabase/**
+      - '**.md'
   workflow_dispatch:
 
 permissions:
