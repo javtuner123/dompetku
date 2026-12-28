@@ -223,6 +223,43 @@ void main() {
     });
   });
 
+  testWidgets('utang tanpa menyebut rekening: harus dipilih dulu', (t) async {
+    final st = state();
+    await open(t, st, (c) => showDebtEditor(c,
+        kind: DebtKind.piutang, person: 'Andi', amount: 50000));
+    expect(find.text('Pilih dulu'), findsOneWidget);
+    expect(find.text('BCA'), findsNothing);
+    final save = find.text('Simpan, Andi berutang ke aku');
+    await t.ensureVisible(save);
+    await t.tap(save);
+    await t.pumpAndSettle();
+    expect(save, findsOneWidget); // belum tersimpan
+
+    await t.ensureVisible(find.text('Pilih dulu'));
+    await t.tap(find.text('Pilih dulu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Krom').last);
+    await t.pumpAndSettle();
+    expect(find.text('Pilih dulu'), findsNothing);
+    expect(find.text('Rp 950.000'), findsOneWidget);
+  });
+
+  testWidgets('ubah catatan: rekening yang salah bisa diganti', (t) async {
+    final st = state();
+    final d = Debt(id: 'e', person: 'Andi', kind: DebtKind.piutang, amount: 50000,
+        date: DateTime(2026, 12, 26));
+    st.balances = {...st.balances, 'krom': 950000};
+    await open(t, st, (c) => showDebtEdit(c,
+        attachDebtPayments([d], [buildDebtOrigin(d, 'krom', d.date)]).single));
+    await t.tap(find.text('Krom'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('BCA').last);
+    await t.pumpAndSettle();
+    expect(find.text('Rp 950.000 jadi '), findsOneWidget); // Krom kembali
+    expect(find.text('Rp 1.000.000 jadi '), findsOneWidget); // BCA berkurang
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('utang baru: rekening dan saldo sesudahnya terlihat', (t) async {
     final st = state();
     await open(t, st, (c) => showDebtEditor(c,

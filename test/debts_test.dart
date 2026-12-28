@@ -339,6 +339,27 @@ void main() {
       expect(computeBalances([a], e.txns)['bca'], 500000);
     });
 
+    test('rekening asal bisa diganti, dilepas, dan ditambahkan', () {
+      final a = [
+        for (final id in ['bca', 'spay'])
+          Account(id: id, name: id, opening: 1000000, updatedAt: at),
+      ];
+      final d = base(DebtKind.piutang);
+      final cur = attachDebtPayments([d], [buildDebtOrigin(d, 'spay', at)]).single;
+      final moved = editDebt(cur, 50000, '', at, moveAccount: true, accountId: 'bca')!;
+      expect(computeBalances(a, moved.txns), {'bca': 950000, 'spay': 1000000});
+
+      final gone = editDebt(cur, 50000, '', at, moveAccount: true)!.txns.single;
+      expect(gone.deleted, true);
+      expect(gone.synced, false);
+
+      final added = editDebt(d, 70000, '', at, moveAccount: true, accountId: 'bca')!;
+      expect(added.txns.single.id, Debt.originId(d.id));
+      expect(computeBalances(a, added.txns)['bca'], 930000);
+      // Tanpa diminta, rekeningnya tetap.
+      expect(editDebt(cur, 60000, '', at)!.txns.single.accountId, 'spay');
+    });
+
     test('keterangan transaksi yang diubah sendiri tidak ditimpa', () {
       final d = base(DebtKind.utang);
       final o = buildDebtOrigin(d, 'bca', at).copyWith(note: 'punyaku');

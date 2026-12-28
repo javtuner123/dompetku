@@ -222,7 +222,11 @@ int debtPaidRaw(Debt d) =>
 /// Betulkan nominal/keterangan. Transaksi asalnya ikut diubah supaya saldo
 /// rekening menyesuaikan, dan label "Pelunasan" dibetulkan bila ternyata
 /// belum lunas. null bila nominalnya tidak sah.
-({Debt debt, List<Txn> txns})? editDebt(Debt d, int amount, String note, DateTime now) {
+///
+/// [moveAccount]: rekening asalnya juga diganti ke [accountId]; null berarti
+/// tidak mengubah saldo, jadi transaksi asalnya dihapus.
+({Debt debt, List<Txn> txns})? editDebt(Debt d, int amount, String note, DateTime now,
+    {bool moveAccount = false, String? accountId}) {
   if (amount <= 0 || amount > 1000000000000 || amount < debtPaidRaw(d)) return null;
   final next = d.copyWith(amount: amount, note: note);
   final o = d.origin;
@@ -230,9 +234,14 @@ int debtPaidRaw(Debt d) =>
   return (
     debt: next,
     txns: [
-      if (o != null)
+      if (o != null && moveAccount && accountId == null)
+        o.copyWith(deleted: true, updatedAt: now, synced: false)
+      else if (o == null && moveAccount && accountId != null)
+        buildDebtOrigin(next, accountId, d.date)
+      else if (o != null)
         o.copyWith(
           amount: amount,
+          accountId: moveAccount ? accountId : o.accountId,
           // Keterangan transaksi yang sudah diubah sendiri dibiarkan.
           note: o.note == _originNote(d) ? _originNote(next) : o.note,
           updatedAt: now,

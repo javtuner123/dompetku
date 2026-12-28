@@ -880,11 +880,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Betulkan nominal/keterangan; saldo rekening asalnya ikut menyesuaikan.
-  Future<bool> updateDebt(Debt d, int amount, String note) async {
+  /// [moveAccount]: ganti rekening asalnya (null = saldo tidak ikut berubah).
+  Future<bool> updateDebt(Debt d, int amount, String note,
+      {bool moveAccount = false, String? accountId}) async {
     // Pakai catatan terbaru: pembayarannya bisa baru masuk dari HP lain.
     final cur = debts.where((x) => x.id == d.id).firstOrNull;
     if (cur == null) return false;
-    final e = editDebt(cur, amount, note, DateTime.now());
+    final e = editDebt(cur, amount, note, DateTime.now(),
+        moveAccount: moveAccount, accountId: accountId);
     if (e == null) return false;
     await LocalDb.instance.saveDebts([e.debt], e.txns);
     await _debtsChanged();

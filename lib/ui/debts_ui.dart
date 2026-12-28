@@ -35,6 +35,7 @@ bool _incoming(DebtKind k, bool pay) => (k == DebtKind.utang) != pay;
 
 /// Saldo sebelum dan sesudah disimpan.
 List<Widget> _balanceHint(AppState st, String? acc, int change, {required bool pay}) {
+  if (acc == AccountField.unset) return const [];
   final a = st.accountById(acc);
   if (a == null && acc != AccountWords.newCashId) {
     return [
@@ -58,6 +59,10 @@ List<Widget> _balanceHint(AppState st, String? acc, int change, {required bool p
       Text('Saldo ${a?.name ?? 'Tunai'} akan minus.', style: T.body(13, color: C.peach)),
   ];
 }
+
+/// Rekening yang tidak disebut harus dipilih user: saldonya akan berubah,
+/// jadi tidak diisi diam-diam dengan rekening utama.
+String? _askAccount(AppState st) => st.accounts.isEmpty ? null : AccountField.unset;
 
 /// Buatkan rekening Tunai bila itu yang dipilih.
 Future<String?> _realAccount(AppState st, String? id) async =>
@@ -381,20 +386,26 @@ Future<bool> _deleteDebt(BuildContext c, AppState st, Debt d) async {
   return ok;
 }
 
-/// Betulkan nominal atau keterangan yang salah ketik, atau hapus catatannya.
+/// Betulkan nominal, rekening, atau keterangan yang salah, atau hapus catatannya.
 Future<void> showDebtEdit(BuildContext context, Debt d) async {
   final st = context.read<AppState>();
   final m = ScaffoldMessenger.maybeOf(context);
   final value = TextEditingController(text: _dots(d.amount));
   final note = TextEditingController(text: d.note);
   final least = debtPaidRaw(d);
+  final was = d.origin?.accountId;
+  // Rekening asalnya sudah dihapus: tidak bisa dipindah lagi.
+  final canMove = st.accounts.isNotEmpty && (was == null || st.accountById(was) != null);
+  var into = was;
+  final sign = _incoming(d.kind, false) ? 1 : -1;
   final ok = await showAppSheet<bool>(
     context,
     (_) => StatefulBuilder(builder: (c, set) {
       final v = _digits(value.text);
       final diff = v - d.amount;
       final low = v < least;
-      final acc = st.accountById(d.origin?.accountId);
+      final acc = st.accountById(was);
+      final next = st.accountById(into);
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
           d.kind == DebtKind.utang ? 'Ubah utang ke ${d.person}' : 'Ubah utang ${d.person}',
@@ -419,12 +430,27 @@ Future<void> showDebtEdit(BuildContext context, Debt d) async {
                     : 'Sudah dibayar ${rp(least)}, sisa ${rp(v - least)}.',
             style: T.body(13.5, color: low ? C.coral : C.muted),
           ),
-        if (diff != 0 && !low && v > 0)
-          if (acc != null)
-            balanceChange(acc.name, st.balances[acc.id] ?? 0,
-                diff * (_incoming(d.kind, false) ? 1 : -1))
-          else
-            Text('Saldo rekening tidak berubah.', style: T.body(13.5, color: C.muted)),
+        if (canMove) ...[
+          const SizedBox(height: 6),
+          AccountField(
+            label: _accountLabel(d.kind, pay: false),
+            selected: into,
+            noneLabel: _keepBalance,
+            onChanged: (id) => set(() => into = id),
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (!low && v > 0)
+          if (into != was) ...[
+            if (acc != null)
+              balanceChange(acc.name, st.balances[acc.id] ?? 0, -d.amount * sign),
+            if (next != null)
+              balanceChange(next.name, st.balances[next.id] ?? 0, v * sign),
+          ] else if (diff != 0)
+            if (acc != null)
+              balanceChange(acc.name, st.balances[acc.id] ?? 0, diff * sign)
+            else
+              Text('Saldo rekening tidak berubah.', style: T.body(13.5, color: C.muted)),
         const SizedBox(height: 12),
         TextField(
           controller: note,
@@ -437,7 +463,7 @@ Future<void> showDebtEdit(BuildContext context, Debt d) async {
         const SizedBox(height: 18),
         PrimaryButton(
           'Simpan perubahan',
-          low || v <= 0 || (diff == 0 && note.text.trim() == d.note)
+          low || v <= 0 || (diff == 0 && into == was && note.text.trim() == d.note)
               ? null
               : () => Navigator.pop(c, true),
         ),
@@ -454,9 +480,14 @@ Future<void> showDebtEdit(BuildContext context, Debt d) async {
   );
   if (ok != true) return;
   final v = _digits(value.text);
-  final saved = await st.updateDebt(d, v, note.text.trim());
+  final saved = await st.updateDebt(d, v, note.text.trim(),
+      moveAccount: into != was, accountId: into);
   m?.showSnackBar(SnackBar(
-    content: Text(saved ? 'Diubah jadi ${rp(v)}.' : 'Nominalnya belum bisa disimpan.'),
+    content: Text(!saved
+        ? 'Nominalnya belum bisa disimpan.'
+        : v != d.amount
+            ? 'Diubah jadi ${rp(v)}.'
+            : 'Perubahan disimpan.'),
   ));
 }
 
@@ -473,9 +504,8 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
           Text(
             [
               _date(d.date),
-              if (d.origin != null)
-                '${mine ? 'masuk' : 'dari'} ${st.accountName(d.origin!.accountId)}',
-            ].join(', '),
+              if (d.origin != null) st.accountName(d.origin!.accountId),
+            ].join(' · '),
             style: T.body(13, color: C.muted),
           ),
         ]),
@@ -496,7 +526,7 @@ Widget _debtRow(BuildContext c, AppState st, Debt d) {
             Expanded(
               child: Text(
                 '${mine ? 'Dibayar' : 'Diterima'} ${_date(t.occurredAt)}'
-                '${st.accountById(t.accountId) == null ? '' : ', ${st.accountById(t.accountId)!.name}'}',
+                '${st.accountById(t.accountId) == null ? '' : ' · ${st.accountById(t.accountId)!.name}'}',
                 style: T.body(13.5, color: C.muted),
               ),
             ),
@@ -549,8 +579,7 @@ Future<bool> showDebtEditor(
   final newCash = accountId == AccountWords.newCashId && st.accounts.isNotEmpty;
   String? acc = newCash
       ? accountId
-      : st.accountById(accountId)?.id ??
-          (noCash ? null : st.activeDefaultAccountId);
+      : st.accountById(accountId)?.id ?? (noCash ? null : _askAccount(st));
   final name = TextEditingController(text: match ?? person);
   int remainingFor(String n, DebtKind kk) => groupDebts(st.debts, kk)
       .where((p) => Debt.key(p.name) == Debt.key(n))
@@ -687,7 +716,7 @@ Future<bool> showDebtEditor(
               (true, DebtKind.utang) => 'Simpan, aku bayar ke $who',
               (true, DebtKind.piutang) => 'Simpan, $who bayar ke aku',
             },
-            n.isEmpty || v <= 0 || nothingOpen ? null : () => Navigator.pop(c, true),
+            n.isEmpty || v <= 0 || nothingOpen || acc == AccountField.unset ? null : () => Navigator.pop(c, true),
           ),
         ],
       );
@@ -755,7 +784,7 @@ Future<void> showDebtPay(BuildContext context, DebtPerson p) async {
   final full = _dots(p.remaining);
   final value = TextEditingController(text: full)
     ..selection = TextSelection(baseOffset: 0, extentOffset: full.length);
-  String? acc = st.activeDefaultAccountId;
+  String? acc = _askAccount(st);
   final ok = await showAppSheet<bool>(
     context,
     (_) => StatefulBuilder(builder: (c, set) {
@@ -788,7 +817,10 @@ Future<void> showDebtPay(BuildContext context, DebtPerson p) async {
         ..._balanceHint(st, acc,
             min(v, p.remaining) * (_incoming(p.kind, true) ? 1 : -1), pay: true),
         const SizedBox(height: 18),
-        PrimaryButton('Simpan pembayaran', v <= 0 ? null : () => Navigator.pop(c, true)),
+        PrimaryButton(
+          'Simpan pembayaran',
+          v <= 0 || acc == AccountField.unset ? null : () => Navigator.pop(c, true),
+        ),
       ]);
     }),
   );

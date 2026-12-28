@@ -195,11 +195,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ),
               const SizedBox(height: 16),
               for (final s in slices) _catRow(s, days),
-              const SizedBox(height: 6),
-              TextButton(
-                onPressed: () => _openHistory(TxnFilter(category: allSpending, range: days)),
-                child: const Text('Lihat semua transaksinya'),
-              ),
             ]),
     ),
       if (range != null)

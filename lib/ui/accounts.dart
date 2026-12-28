@@ -131,6 +131,8 @@ class AccountField extends StatelessWidget {
 
   final bool showBalance;
 
+  /// Belum dipilih: user harus memilih dulu, tidak ditebak diam-diam.
+  static const unset = '__pilih';
   static const _newCashLabel = 'Tunai (dibuatkan baru)';
   static const _none = '';
 
@@ -206,10 +208,16 @@ class AccountField extends StatelessWidget {
                         a?.name ??
                             (newCash && selected == AccountWords.newCashId
                                 ? _newCashLabel
+                                : selected == unset
+                                ? 'Pilih dulu'
                                 : noneLabel ?? 'Pilih rekening'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: T.body(15.5, weight: FontWeight.w600),
+                        style: T.body(
+                          15.5,
+                          weight: FontWeight.w600,
+                          color: selected == unset ? C.accent : null,
+                        ),
                       ),
                     ],
                   ),
