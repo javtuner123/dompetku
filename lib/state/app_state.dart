@@ -262,7 +262,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   UpdateInfo? update;
   AppVersion? version;
   double? updateProgress; // null = tidak sedang mengunduh
-  bool updateWaiting = false; // unduhan menunggu internet
+  bool updateWaiting = false; // unduhan tertahan
+  bool updateHere = false; // diunduh aplikasi sendiri: jangan ditutup dulu
   int _readyBuild = 0;
   bool _updateCleaned = false;
   bool updateReady = false; // sudah diunduh & diperiksa, tinggal dipasang
@@ -314,7 +315,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         updateWaiting = v == null;
         updateProgress = v ?? updateProgress ?? 0;
         notifyListeners();
-      });
+      }, foreground: () {
+        final s = WidgetsBinding.instance.lifecycleState;
+        return s == null || s == AppLifecycleState.resumed;
+      }, onHere: () => updateHere = true);
       updateReady = true;
       _readyBuild = u.build;
       // Android menolak pemasang dibuka selagi aplikasi tidak di layar.
@@ -337,6 +341,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       updateProgress = null;
       updateWaiting = false;
+      updateHere = false;
       notifyListeners();
     }
   }

@@ -54,7 +54,7 @@ class UpdateCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
                 st.updateWaiting
-                    ? 'Menunggu internet. Unduhan lanjut sendiri.'
+                    ? 'Unduhan tertahan. Sebentar lagi dicoba lagi.'
                     : 'Mengunduh ${((st.updateProgress ?? 0) * 100).floor()}%',
                 style: T.label(12)),
           ] else
@@ -80,7 +80,9 @@ class UpdateCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           Text(
-              busy
+              busy && st.updateHere
+                  ? 'Biarkan Dompetku terbuka sampai selesai. Kalau terputus, unduhannya bisa dilanjutkan.'
+                  : busy
                   ? 'Kamu boleh menutup Dompetku. Buka lagi nanti untuk memasangnya.'
                   : 'Data tidak hilang. Android akan meminta konfirmasi "Instal".',
               style: T.label(11.5)),

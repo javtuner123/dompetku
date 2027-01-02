@@ -4,6 +4,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dompetku/services/update_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   final sha = 'a' * 64;
@@ -78,6 +80,8 @@ void main() {
 
     setUp(() {
       UpdateService.poll = Duration.zero;
+      UpdateService.retryWait = Duration.zero;
+      UpdateService.stall = const Duration(seconds: 20);
       dir = Directory.systemTemp.createTempSync('upd');
       calls = [];
       served = bytes;
@@ -133,6 +137,81 @@ void main() {
       await UpdateService.download(info(), (_) {});
       expect(calls, isNot(contains('updateStart')));
       expect(await UpdateService.ready(info()), isNotNull);
+    });
+
+    /// Server contoh: [cut] = jumlah byte sebelum sambungan pertama putus.
+    List<String?> serve({int? cut, bool offline = false}) {
+      final ranges = <String?>[];
+      var first = true;
+      UpdateService.newClient = () => MockClient.streaming((req, _) async {
+            if (offline) throw const SocketException('x');
+            final r = req.headers['Range'];
+            ranges.add(r);
+            final from = r == null ? 0 : int.parse(RegExp(r'\d+').firstMatch(r)![0]!);
+            final end = first && cut != null ? cut : bytes.length;
+            first = false;
+            return http.StreamedResponse(
+                Stream.value(bytes.sublist(from, end)), from == 0 ? 200 : 206,
+                contentLength: bytes.length - from);
+          });
+      addTearDown(() => UpdateService.newClient = http.Client.new);
+      return ranges;
+    }
+
+    final stuck = [
+      {'state': 'waiting', 'got': 580, 'total': 1000},
+    ];
+
+    test('unduhan Android macet: diambil alih, putus pun dilanjutkan', () async {
+      states = [...stuck];
+      UpdateService.stall = Duration.zero;
+      final ranges = serve(cut: 400);
+      var here = false;
+      final path = await UpdateService.download(info(), (_) {}, onHere: () => here = true);
+      expect(File(path).readAsBytesSync(), bytes);
+      expect(ranges, [null, 'bytes=400-']);
+      expect(here, true);
+      expect(calls, contains('updateClear'));
+    });
+
+    test('memang tidak ada internet: unduhan Android tidak dibuang', () async {
+      states = [
+        for (var i = 0; i < 6; i++) ...stuck,
+        {'state': 'done', 'got': 1000, 'total': 1000},
+      ];
+      UpdateService.stall = Duration.zero;
+      serve(offline: true);
+      await UpdateService.download(info(), (_) {});
+      expect(calls.indexOf('updateClear'), greaterThan(calls.indexOf('updateTake')));
+    });
+
+    test('tidak diambil alih selagi aplikasinya tidak dibuka', () async {
+      states = [
+        for (var i = 0; i < 6; i++) ...stuck,
+        {'state': 'done', 'got': 1000, 'total': 1000},
+      ];
+      UpdateService.stall = Duration.zero;
+      final ranges = serve();
+      await UpdateService.download(info(), (_) {}, foreground: () => false);
+      expect(ranges, isEmpty);
+    });
+
+    test('sisa unduhan sendiri dilanjutkan setelah aplikasi dibuka lagi', () async {
+      File('${dir.path}/dompetku-120.apk.part').writeAsBytesSync(bytes.sublist(0, 300));
+      final ranges = serve();
+      await UpdateService.download(info(), (_) {});
+      expect(ranges, ['bytes=300-']);
+      expect(calls, isNot(contains('updateStart')));
+      expect(dir.listSync().length, 1);
+    });
+
+    test('pengunduh Android gagal: langsung diunduh sendiri', () async {
+      states = [
+        {'state': 'running', 'got': 1, 'total': 1000},
+        {'state': 'failed', 'got': 1, 'total': 1000},
+      ];
+      serve();
+      expect(await UpdateService.download(info(), (_) {}), endsWith('dompetku-120.apk'));
     });
 
     test('berkas yang isinya beda ditolak dan dihapus', () async {

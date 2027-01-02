@@ -216,6 +216,11 @@ class UpdateService {
   /// Jeda antar pengecekan kemajuan unduhan.
   static Duration poll = const Duration(milliseconds: 500);
 
+  /// Unduhan Android tidak maju selama ini: Dompetku mengunduh sendiri.
+  static Duration stall = const Duration(seconds: 20);
+  static Duration retryWait = const Duration(seconds: 2);
+  static http.Client Function() newClient = http.Client.new;
+
   static Future<Map<String, Object?>> _status(int build) async =>
       await _native.invokeMapMethod<String, Object?>('updateStatus', build) ??
       const {'state': 'none'};
@@ -263,12 +268,32 @@ class UpdateService {
   }
 
   /// Unduh APK, atau lanjutkan unduhan yang sudah berjalan. Kemajuannya 0..1,
-  /// atau null selagi menunggu internet. Mengembalikan path file, atau error.
-  static Future<String> download(
-      UpdateInfo u, void Function(double?) onProgress) async {
+  /// atau null selagi tertahan. Mengembalikan path file, atau error.
+  ///
+  /// Pengunduh Android bisa macet walau internetnya ada (penghemat baterai,
+  /// pembatasan data latar). Bila tidak maju selama [stall] dan aplikasinya
+  /// sedang dibuka ([foreground]), unduhannya diambil alih; [onHere] memberi
+  /// tahu bahwa aplikasinya sebaiknya tetap terbuka.
+  static Future<String> download(UpdateInfo u, void Function(double?) onProgress,
+      {bool Function()? foreground, void Function()? onHere}) async {
     final have = await ready(u);
     if (have != null) return have;
+    Future<String> here({bool taking = false}) async {
+      try {
+        return await _downloadHere(u, onProgress, onStart: () async {
+          if (taking) await _native.invokeMethod('updateClear');
+          taking = false;
+          onHere?.call();
+        });
+      } on _NotStarted {
+        if (taking) rethrow;
+        throw const UpdateException('Unduhan gagal. Periksa internet lalu coba lagi.');
+      }
+    }
+
     if (!await pending(u)) {
+      // Sudah pernah diambil alih: lanjutkan sisanya, jangan dari nol.
+      if (await (await _partFile(u)).exists()) return here();
       bool started;
       try {
         started = await _native.invokeMethod<bool>('updateStart',
@@ -277,14 +302,26 @@ class UpdateService {
       } catch (_) {
         started = false;
       }
-      if (!started) return _downloadHere(u, onProgress);
+      if (!started) return here();
     }
+    num last = -1;
+    final idle = Stopwatch()..start();
     while (true) {
       final s = await _status(u.build);
       final got = (s['got'] as num?) ?? 0, total = (s['total'] as num?) ?? 0;
       if (total > _maxSize || got > _maxSize) {
         await cleanUp();
         throw const UpdateException('Ukuran file tidak wajar.');
+      }
+      if (got != last || !(foreground?.call() ?? true)) {
+        last = got;
+        idle.reset();
+      } else if (idle.elapsed >= stall && s['state'] != 'done') {
+        try {
+          return await here(taking: true);
+        } on _NotStarted {
+          idle.reset(); // memang tidak ada internet: biarkan Android menunggu
+        }
       }
       switch (s['state']) {
         case 'done':
@@ -303,57 +340,114 @@ class UpdateService {
           throw const UpdateException('Unduhan dibatalkan.');
         default:
           await _native.invokeMethod('updateClear');
-          throw const UpdateException('Unduhan gagal. Periksa internet lalu coba lagi.');
+          return here();
       }
       await Future<void>.delayed(poll);
     }
   }
 
-  /// Cadangan bila pengunduh bawaan Android tidak bisa dipakai: berhenti bila
-  /// aplikasinya ditutup.
-  static Future<String> _downloadHere(
-      UpdateInfo u, void Function(double?) onProgress) async {
-    final m = await _native.invokeMapMethod<String, Object?>('appInfo');
-    final dir = Directory('${m!['updateDir']}');
-    // Bersihkan unduhan lama.
-    for (final f in dir.listSync().whereType<File>()) {
+  static Future<File> _partFile(UpdateInfo u) async =>
+      File('${(await _file(u)).path}.part');
+
+  /// Buka unduhan mulai dari byte [from]; redirect hanya ke host tepercaya.
+  static Future<http.StreamedResponse> _open(
+      http.Client client, Uri url, int from) async {
+    var u = url;
+    for (var i = 0; i < 6; i++) {
+      final req = http.Request('GET', u)..followRedirects = false;
+      if (from > 0) req.headers['Range'] = 'bytes=$from-';
+      final res = await client.send(req).timeout(const Duration(seconds: 20));
+      if (!res.isRedirect) return res;
+      u = u.resolve(res.headers['location'] ?? '');
+      if (!trustedUrl(u)) throw const UpdateException('Alamat unduhan tidak dikenal.');
+    }
+    throw const UpdateException('Alamat unduhan tidak dikenal.');
+  }
+
+  /// Unduh di dalam aplikasi: dipakai bila pengunduh bawaan Android macet atau
+  /// tidak ada. Bagian yang sudah terunduh disimpan, jadi bisa dilanjutkan
+  /// setelah internet putus atau aplikasinya ditutup.
+  ///
+  /// [onStart] dipanggil setelah server menjawab. Belum menjawab sama sekali:
+  /// [_NotStarted], supaya unduhan Android yang tertahan tidak dibuang percuma.
+  static Future<String> _downloadHere(UpdateInfo u, void Function(double?) onProgress,
+      {Future<void> Function()? onStart}) async {
+    final file = await _file(u), part = await _partFile(u);
+    await part.parent.create(recursive: true);
+    // Bersihkan unduhan versi lama.
+    for (final f in part.parent.listSync().whereType<File>()) {
+      if (f.path.split(RegExp(r'[/\\]')).last ==
+          part.path.split(RegExp(r'[/\\]')).last) {
+        continue;
+      }
       try {
         f.deleteSync();
       } catch (_) {}
     }
-    final file = File('${dir.path}/dompetku-${u.build}.apk');
-    final client = http.Client();
+    final client = newClient();
+    var started = false;
+    var fails = 0;
     try {
-      var req = http.Request('GET', u.apkUrl)..followRedirects = false;
-      var res = await client.send(req).timeout(const Duration(seconds: 30));
-      // Ikuti redirect secara manual agar host tetap diperiksa.
-      for (var i = 0; i < 5 && res.isRedirect; i++) {
-        final next = u.apkUrl.resolve(res.headers['location'] ?? '');
-        if (!trustedUrl(next)) throw const UpdateException('Alamat unduhan tidak dikenal.');
-        req = http.Request('GET', next)..followRedirects = false;
-        res = await client.send(req).timeout(const Duration(seconds: 30));
-      }
-      if (res.statusCode != 200) throw UpdateException('Gagal mengunduh (${res.statusCode}).');
-      final total = res.contentLength ?? u.size;
-      if (total > _maxSize) throw const UpdateException('Ukuran file tidak wajar.');
-      final sink = file.openWrite();
-      var got = 0;
-      try {
-        await for (final chunk in res.stream.timeout(const Duration(seconds: 60))) {
-          got += chunk.length;
-          if (got > _maxSize) throw const UpdateException('Ukuran file tidak wajar.');
-          sink.add(chunk);
-          if (total > 0) onProgress(got / total);
+      while (true) {
+        var got = await part.exists() ? await part.length() : 0;
+        final before = got;
+        try {
+          final res = await _open(client, u.apkUrl, got);
+          if (res.statusCode == 416) {
+            // Sudah lengkap, atau sisa unduhannya tidak cocok lagi.
+            if (!await _verified(part, u)) {
+              await part.delete();
+              throw const HttpException('416');
+            }
+          } else if (res.statusCode == 200 || res.statusCode == 206) {
+            if (res.statusCode == 200) got = 0; // server mengirim dari awal
+            final total = got + (res.contentLength ?? 0);
+            if (total > _maxSize) throw const UpdateException('Ukuran file tidak wajar.');
+            if (!started) await onStart?.call();
+            started = true;
+            final sink =
+                part.openWrite(mode: got == 0 ? FileMode.write : FileMode.append);
+            try {
+              await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+                got += chunk.length;
+                if (got > _maxSize) throw const UpdateException('Ukuran file tidak wajar.');
+                sink.add(chunk);
+                if (total >= got) onProgress(got / total);
+              }
+            } finally {
+              await sink.close();
+            }
+            if (got < total) throw const HttpException('terputus');
+          } else if (res.statusCode >= 500 || res.statusCode == 429) {
+            throw HttpException('${res.statusCode}');
+          } else {
+            throw UpdateException('Gagal mengunduh (${res.statusCode}).');
+          }
+          if (!await _verified(part, u)) {
+            await part.delete();
+            throw const UpdateException(
+                'File update tidak lolos verifikasi. Coba lagi nanti.');
+          }
+          await onStart?.call();
+          await part.rename(file.path);
+          return file.path;
+        } on UpdateException {
+          rethrow;
+        } on FileSystemException {
+          throw const UpdateException(
+              'File tidak bisa disimpan. Cek sisa penyimpanan HP.');
+        } catch (_) {
+          if (!started) throw const _NotStarted();
+          final now = await part.exists() ? await part.length() : 0;
+          fails = now > before ? 1 : fails + 1;
+          if (fails > 4) {
+            throw const UpdateException(
+                'Internet terputus. Ketuk Perbarui untuk melanjutkan unduhan.');
+          }
+          onProgress(null);
+          await Future<void>.delayed(retryWait * fails);
         }
-      } finally {
-        await sink.close();
       }
-      final hex = (await sha256.bind(file.openRead()).first).toString();
-      if (u.sha256 == null || hex != u.sha256) {
-        await file.delete();
-        throw const UpdateException('File update tidak lolos verifikasi. Coba lagi nanti.');
-      }
-      return file.path;
     } finally {
       client.close();
     }
@@ -371,6 +465,11 @@ class UpdateService {
       return InstallResult.failed;
     }
   }
+}
+
+/// Server belum menjawab sama sekali.
+class _NotStarted implements Exception {
+  const _NotStarted();
 }
 
 class UpdateException implements Exception {
